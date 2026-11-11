@@ -1,0 +1,157 @@
+# linuxpe — 三架构 Linux 维护盘
+
+x86_64 / aarch64 / loongarch64 共用一套构建，UEFI 引导，全内存运行，开机自动以 root 登录并打印硬件信息。
+
+| 项 | 值 |
+|---|---|
+| 基础系统 | Alpine Linux 3.24.4 |
+| 内核 | 6.18.62-0-lts（Alpine linux-lts） |
+| 引导 | GRUB 2.14，单文件 EFI + 外置 grub.cfg，**菜单英文** |
+| 根文件系统 | 全部打进 initrd，解包即内存运行，**启动后可移除介质** |
+| 主机名 | `linux` |
+| 账号 | `root` / `root` |
+| Shell | `/bin/bash` |
+| 登录方式 | tty1 与串口均**自动登录 root** |
+| 网络 | 所有物理网卡自动 DHCP |
+| 串口 | x86/龙芯 `ttyS0`，ARM `ttyAMA0`，115200 |
+| 控制台语言 | 英文 |
+| 会话语言 | `LANG=zh_CN.UTF-8`，SSH 下中文完整可用 |
+
+开机后自动打印 CPU、内存、平台、磁盘、IP、网关、时区，任何时候敲 `sysinfo` 可重新打印。
+若打印时 DHCP 还没拿到地址，会留一个后台监视（最多 30 分钟）：地址一出现或发生变化，就把新的网络信息补打到当前终端，不用再手动敲 `sysinfo`。
+
+## 关于中文
+
+分两处，结论不同，别混淆：
+
+| 场景 | 中文支持 | 原因 |
+|---|---|---|
+| SSH / 串口终端 | **完整**，任意汉字、文件名、文档 | 终端由客户端渲染，服务器只输出 UTF-8 字节，`LANG=zh_CN.UTF-8` 已设置 |
+| 本机控制台 tty1 | **不支持，故意保持英文** | Linux 内核控制台最多 **512 个字形**（实测 65536 字形被内核以 `EINVAL` 拒绝），装不下中文 |
+
+所以本机屏幕上的菜单、提示、`sysinfo` 全部是英文——这是刻意的选择，避免出现"看起来支持、实际缺字变方框"的半吊子状态。
+GRUB 也保持英文（同理，要显示中文得内嵌很大的 unicode 字体）。
+
+`tools/mk-psf2.py` 保留了把 Unifont 转成控制台字体的能力（含 512 字形裁剪），想自己试 `setfont` 可以用，
+但它只能覆盖约 400 个常用字，不是真正的中文支持，默认不启用。
+
+
+---
+
+## 一、成品
+
+`dist/` 下（该目录不进 git，见 `.gitignore`）：
+
+| 文件 | 大小 | 用途 |
+|---|---|---|
+| `linuxpe-3.24.4-all.iso` | 443 M | 三架构合一 ISO，可挂 BMC 虚拟光驱，也可 dd 到 U 盘 |
+| `linuxpe-3.24.4-usb.img` | 640 M | GPT + FAT32 ESP，整盘 dd |
+| `EFI/` `grub.cfg` `x86_64/` `aarch64/` `loongarch64/` | 396 M | 文件树，直接拷进 U 盘分区即可 |
+
+U 盘结构：
+
+```
+EFI/BOOT/BOOTX64.EFI          x86_64 的 GRUB（890K）
+EFI/BOOT/BOOTAA64.EFI         aarch64 的 GRUB（972K）
+EFI/BOOT/BOOTLOONGARCH64.EFI  loongarch64 的 GRUB（1.3M）
+grub.cfg                      三架构共用，按固件报告的 CPU 自动选目录
+<arch>/kernel                 内核
+<arch>/initrd.img             完整根文件系统（155M / 124M / 78M）
+```
+
+## 二、使用
+
+**写入 U 盘**：分区表 GPT，一个 FAT32 分区，把文件树按原样拷进根目录。
+
+```bash
+sudo parted -s /dev/sdX mklabel gpt
+sudo parted -s /dev/sdX mkpart ESP fat32 1MiB 100%
+sudo mkfs.vfat -F32 -n LINUXPE /dev/sdX1
+sudo mount /dev/sdX1 /mnt
+sudo cp -r EFI grub.cfg x86_64 aarch64 loongarch64 /mnt/
+sudo sync && sudo umount /mnt
+```
+
+**或者整盘 dd**：
+
+```bash
+sudo dd if=linuxpe-3.24.4-usb.img of=/dev/sdX bs=4M status=progress conv=fsync
+```
+
+**虚拟机 / BMC**：直接把 ISO 当光驱挂上，三架构固件各自会选中自己那条 El Torito 引导项。
+
+## 三、构建
+
+依赖：Linux（本项目在 WSL2 Ubuntu 上验证）、`podman` 不用、`qemu-user-binfmt`（跨架构跑 apk 脚本）、`xorriso`、`mtools`、`squashfs` 不需要、`grub-efi-amd64-bin` 不强制（用 Alpine 自带的 grub-mkimage）。
+
+```bash
+sudo apt install qemu-user-binfmt binfmt-support xorriso mtools \
+                 dosfstools parted gdisk zstd cpio curl
+```
+
+全量构建：
+
+```bash
+export WORK=$HOME/linuxpe-work        # 中间产物目录，约 3G
+
+sudo -E ./scripts/01-build-rootfs.sh x86_64
+sudo -E ./scripts/01-build-rootfs.sh aarch64
+sudo -E ./scripts/01-build-rootfs.sh loongarch64
+
+sudo -E ./scripts/02-build-initrd.sh x86_64
+sudo -E ./scripts/02-build-initrd.sh aarch64
+sudo -E ./scripts/02-build-initrd.sh loongarch64
+
+sudo -E ./scripts/03-build-grub.sh                 # 三个 EFI
+sudo -E ./scripts/04-build-iso.sh all              # 三合一 ISO
+sudo -E ./scripts/05-mk-usb-img.sh 640M            # 整盘镜像
+```
+
+也可以用 Makefile：
+
+```bash
+sudo -E make rootfs   # 三个架构的 rootfs
+sudo -E make initrd
+sudo -E make grub
+sudo -E make iso
+sudo -E make usb
+sudo -E make          # 全流程
+```
+
+改软件包只动 `config/packages.txt`，改密码/主机名改 `scripts/configure-rootfs.sh` 顶部变量，改引导菜单改 `boot/grub.cfg`（改完只需重做 03/04/05，不用重建 rootfs）。
+
+### 自动发布
+
+推 `v*` 标签（或在 Actions 里手动触发）即由 `.github/workflows/release.yml` 全量构建并发布 Release：
+先删掉同名 Release，再只上传 `dist/*.iso` 与 `dist/*.img`。
+
+```bash
+git tag v3.24.4 && git push origin v3.24.4
+```
+
+## 四、验证结果
+
+| 架构 | 引导方式 | 结果 |
+|---|---|---|
+| x86_64 | OVMF → GRUB → 内核 → init | 自动登录、`sysinfo` 正常、SSH `root/root` 通、`eth0` DHCP、识别磁盘 |
+| x86_64 | ISO 光驱（OVMF + El Torito） | 同上，全部通过 |
+| aarch64 | AAVMF → GRUB → 内核 → init | 自动登录、SSH 通、`eth0` 拿到 IP、`ttyAMA0` 控制台正常 |
+| loongarch64 | QEMU `-kernel` 直载 | 启动到登录界面、`sshd` 启动；QEMU 的 loongarch virt 缺 ACPI 表，PCI 枚举不了，模拟环境测不到网卡，真机不受影响 |
+
+## 五、Hyper-V
+
+内核里 Hyper-V 驱动齐全且都是模块（`hv_vmbus` `hv_netvsc` `hv_storvsc` `hyperv-keyboard` `hyperv_drm` `hyperv_fb` `hid-hyperv`），
+`init` 会**先加载 `hv_vmbus` 总线**再重放 uevent —— 这是之前 Hyper-V 里键盘敲不动的根因：
+总线没起来，挂在 VMBus 上的合成键盘就永远不出现，`hyperv-keyboard` 模块再全也不会被加载。
+
+两个注意事项：
+
+1. **必须关闭安全启动（Secure Boot）**。我们的 GRUB 是自编译的，没有微软签名，Secure Boot 打开时固件会直接拒绝执行，表现是进不了引导菜单。
+   Hyper-V：`Set-VMFirmware -VMName <名字> -EnableSecureBoot Off`
+2. Hyper-V 第二代虚拟机没有串口，走的是 VMBus 合成显卡 + 合成键盘，`hyperv_drm` 已包含并会加载。
+
+## 六、致谢与来源
+
+- 包来自 Alpine 官方仓库 `v3.24`（阿里云镜像）
+- GRUB 模块来自 Alpine 的 `grub-efi` 包
+- 构建脚本、init、文档为本项目原创

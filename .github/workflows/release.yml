@@ -1,0 +1,83 @@
+name: Release
+
+# 推 v* 标签即全量构建并发布；也可手动触发，指定已存在或待创建的标签。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要构建并发布的标签，例如 v3.24.4'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve tag
+        id: tag
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          [ -n "$TAG" ] || { echo "empty tag" >&2; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-user-binfmt binfmt-support xorriso mtools \
+            dosfstools parted gdisk zstd cpio curl
+          ls /proc/sys/fs/binfmt_misc/ | grep -q aarch64 || echo "::warning::aarch64 binfmt 未注册"
+          ls /proc/sys/fs/binfmt_misc/ | grep -q loongarch64 || echo "::warning::loongarch64 binfmt 未注册"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
+
+      - name: Build
+        env:
+          WORK: ${{ runner.temp }}/linuxpe-work
+          MIRROR: https://dl-cdn.alpinelinux.org/alpine
+          FALLBACK_MIRROR: https://mirrors.aliyun.com/alpine
+        run: |
+          sudo -E make
+          ls -lh dist
+
+      - name: Delete existing release for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "deleting existing release $TAG"
+            gh release delete "$TAG" --yes
+          else
+            echo "no existing release for $TAG"
+          fi
+
+      - name: Publish release (iso + usb img only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --target "$GITHUB_SHA" \
+            --generate-notes \
+            dist/*.iso dist/*.img

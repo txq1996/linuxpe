@@ -1,0 +1,90 @@
+# 三个架构共用的软件包清单（一行一个，# 开头为注释）
+#
+# 当前是「阶段一」的范围：能启动、能进 shell、能识别磁盘和网卡、能 SSH。
+# 阶段三加固件与更多驱动、阶段四加部署工具时，往这里加即可，脚本无需改动。
+#
+# 注意：linux-firmware-none 用来顶掉 linux-lts 默认依赖的完整固件包（约 500M），
+#      阶段三要按需装 linux-firmware-<厂商> 而不是整个 linux-firmware。
+
+# --- 系统骨架 ---
+alpine-base
+openrc
+ifupdown-ng
+openssh
+kmod
+
+# --- 内核 ---
+linux-lts
+linux-firmware-none
+
+# --- shell 与基础 ---
+bash
+util-linux
+procps-ng
+psmisc
+less
+vim
+tmux
+screen
+rsync
+tar
+gzip
+xz
+zstd
+unzip
+curl
+wget
+htop
+jq
+lsof
+strace
+sysstat
+findutils
+which
+openssl
+ca-certificates
+tzdata
+sudo
+sshpass
+minicom
+chrony
+kexec-tools
+efibootmgr
+
+# --- 磁盘与文件系统 ---
+e2fsprogs
+e2fsprogs-extra
+dosfstools
+xfsprogs
+btrfs-progs
+parted
+gptfdisk
+lvm2
+mdadm
+cryptsetup
+smartmontools
+nvme-cli
+
+# --- 网络与诊断 ---
+iproute2
+iputils
+ethtool
+tcpdump
+nmap
+socat
+iperf3
+mtr
+traceroute
+nfs-utils
+cifs-utils
+
+# --- 硬件信息 ---
+pciutils
+usbutils
+dmidecode
+ipmitool
+hdparm
+
+# --- GRUB 工具（也是生成 EFI 时用的模块来源）---
+grub
+grub-efi

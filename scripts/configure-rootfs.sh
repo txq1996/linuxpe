@@ -1,0 +1,142 @@
+#!/bin/bash
+# 配置 rootfs：主机名 / root 密码 / 自动登录 / 默认 bash / 硬件信息 / sshd / DHCP
+# 用法: sudo ./scripts/configure-rootfs.sh <rootfs> <arch>
+source "$(dirname "$0")/lib.sh"
+
+R=${1:?}; ARCH=${2:?}
+HOST=${HOST:-linux}
+ROOT_PASS=${ROOT_PASS:-root}
+
+mount --bind /dev "$R/dev" 2>/dev/null || true
+mount -t proc proc "$R/proc" 2>/dev/null || true
+mount -t sysfs sysfs "$R/sys" 2>/dev/null || true
+
+# --- root 密码（直接写 shadow，不依赖 crypt 工具链）-----------------------
+HASH=$(openssl passwd -6 "$ROOT_PASS")
+awk -v h="$HASH" 'BEGIN{FS=OFS=":"} $1=="root"{$2=h} {print}' "$R/etc/shadow" > "$R/etc/.shadow.new"
+mv "$R/etc/.shadow.new" "$R/etc/shadow"
+chmod 600 "$R/etc/shadow"
+
+# --- 默认 shell 用 bash ----------------------------------------------------
+awk 'BEGIN{FS=OFS=":"} $1=="root"{$7="/bin/bash"} {print}' "$R/etc/passwd" > "$R/etc/.passwd.new"
+mv "$R/etc/.passwd.new" "$R/etc/passwd"
+chmod 644 "$R/etc/passwd"
+[ -x "$R/bin/bash" ] || warn "rootfs 里没有 /bin/bash，登录会退回 sh"
+
+# --- 主机名 ---------------------------------------------------------------
+echo "$HOST" > "$R/etc/hostname"
+cat > "$R/etc/hosts" <<EOF
+127.0.0.1	localhost $HOST
+::1		localhost $HOST
+EOF
+
+# --- sshd -----------------------------------------------------------------
+S="$R/etc/ssh/sshd_config"
+sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/'               "$S"
+sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/'  "$S"
+sed -i 's/^#*PermitEmptyPasswords.*/PermitEmptyPasswords no/'       "$S"
+grep -q '^PermitRootLogin'        "$S" || echo 'PermitRootLogin yes'        >> "$S"
+grep -q '^PasswordAuthentication' "$S" || echo 'PasswordAuthentication yes' >> "$S"
+
+# --- 自动登录：tty1(图形控制台) + 本架构串口 -------------------------------
+case "$ARCH" in
+    aarch64) CON=ttyAMA0 ;;
+    *)       CON=ttyS0 ;;
+esac
+
+cat > "$R/etc/inittab" <<'EOF'
+# /etc/inittab —— busybox init
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown
+
+# 本机控制台，自动以 root 登录
+tty1::respawn:/sbin/agetty --autologin root --noclear tty1 linux
+EOF
+
+if [ "$ARCH" = aarch64 ]; then
+    echo "ttyAMA0::respawn:/sbin/agetty --autologin root -L ttyAMA0 115200 vt100" >> "$R/etc/inittab"
+else
+    echo "ttyS0::respawn:/sbin/agetty --autologin root -L ttyS0 115200 vt100"   >> "$R/etc/inittab"
+fi
+
+# --- 登录时打印硬件/IP ----------------------------------------------------
+mkdir -p "$R/etc/profile.d"
+cp "$REPO/config/sysinfo.sh" "$R/etc/profile.d/99-sysinfo.sh"
+chmod 755 "$R/etc/profile.d/99-sysinfo.sh"
+
+# --- 网络：lo + 所有物理网卡 DHCP -----------------------------------------
+mkdir -p "$R/etc/local.d"
+cat > "$R/etc/network/interfaces" <<'EOF'
+auto lo
+iface lo inet loopback
+EOF
+
+cat > "$R/etc/local.d/net.start" <<'EOF'
+#!/bin/sh
+# 所有物理网卡尝试 DHCP，不写死网卡名（eth0 / ens3 / enp1s0 都可能）
+for i in /sys/class/net/*; do
+    n=${i##*/}
+    [ "$n" = "lo" ] && continue
+    ip link set "$n" up 2>/dev/null
+    udhcpc -i "$n" -b -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
+done
+exit 0
+EOF
+chmod +x "$R/etc/local.d/net.start"
+
+# --- 服务自启 -------------------------------------------------------------
+for svc in sshd networking local; do
+    chroot "$R" rc-update add "$svc" default 2>/dev/null || true
+done
+chroot "$R" rc-update del hwclock boot 2>/dev/null || true
+
+# --- ssh host key 预生成 ---------------------------------------------------
+chroot "$R" ssh-keygen -A >/dev/null 2>&1 || true
+
+# --- 中文：只做 locale，不做控制台字体 -------------------------------------
+# 内核控制台硬限制 512 个字形，无法覆盖真实中文（实测 65536 字形被内核
+# 以 EINVAL 拒绝），所以控制台一律英文。locale 仍然设成中文，SSH 会话里
+# 任意中文/文件名/文档都正常。
+cat > "$R/etc/profile.d/00-lang.sh" <<'EOF'
+export LANG=zh_CN.UTF-8
+export LC_ALL=zh_CN.UTF-8
+export LC_CTYPE=zh_CN.UTF-8
+EOF
+chmod 644 "$R/etc/profile.d/00-lang.sh"
+
+# --- 时区 / issue / motd --------------------------------------------------
+echo "Asia/Shanghai" > "$R/etc/timezone"
+echo 'export TZ=Asia/Shanghai' > "$R/etc/profile.d/tz.sh"
+
+cat > "$R/etc/issue" <<EOF
+linuxpe  Alpine Linux $(cat "$R/etc/alpine-release" 2>/dev/null)  ($ARCH)
+EOF
+
+cat > "$R/etc/motd" <<EOF
+
+ linuxpe   Alpine Linux $(cat "$R/etc/alpine-release" 2>/dev/null)  ($ARCH)
+ everything runs in RAM - the boot media can be removed
+ type 'sysinfo' to print hardware and network again
+ (Chinese text is supported in SSH sessions; the console is English only)
+
+EOF
+
+# --- 把 sysinfo 做成命令，随时可再看一次 ----------------------------------
+mkdir -p "$R/usr/local/bin"
+cat > "$R/usr/local/bin/sysinfo" <<'EOF'
+#!/bin/sh
+SYSINFO_FORCE=1
+export SYSINFO_FORCE
+. /etc/profile.d/99-sysinfo.sh
+EOF
+chmod 755 "$R/usr/local/bin/sysinfo"
+
+umount "$R/sys" 2>/dev/null || true
+umount "$R/proc" 2>/dev/null || true
+umount "$R/dev" 2>/dev/null || true
+
+ok "host=$HOST shell=$(awk -F: '$1=="root"{print $7}' "$R/etc/passwd") autologin_entries=$(grep -c autologin "$R/etc/inittab") hostkeys=$(ls "$R"/etc/ssh/ssh_host_* 2>/dev/null | wc -l)"

@@ -1,0 +1,7 @@
+# 脚本要进 initrd 里执行，任何 CRLF 都会让 shebang 失效
+* text=auto eol=lf
+
+*.sh    text eol=lf
+init    text eol=lf
+*.cfg   text eol=lf
+*.yml   text eol=lf
