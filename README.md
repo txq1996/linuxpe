@@ -82,12 +82,14 @@ sudo dd if=linuxpe-3.24.4-usb.img of=/dev/sdX bs=4M status=progress conv=fsync
 
 ## 三、构建
 
-依赖：Linux（本项目在 WSL2 Ubuntu 上验证）、`podman` 不用、`qemu-user-binfmt`（跨架构跑 apk 脚本）、`xorriso`、`mtools`、`squashfs` 不需要、`grub-efi-amd64-bin` 不强制（用 Alpine 自带的 grub-mkimage）。
+依赖：Linux（本项目在 WSL2 Ubuntu 上验证）、`podman` 不用、`qemu-user-static`（跨架构 chroot 跑 apk）、`xorriso`、`mtools`、`squashfs` 不需要、`grub-efi-amd64-bin` 不强制（用 Alpine 自带的 grub-mkimage）。
 
 ```bash
-sudo apt install qemu-user-binfmt binfmt-support xorriso mtools \
+sudo apt install qemu-user-static xorriso mtools \
                  dosfstools parted gdisk zstd cpio curl
 ```
+
+必须用 `qemu-user-static`：它的 binfmt 指向静态的 `*-binfmt-P` 包装，chroot 进 aarch64/loongarch64 才能执行 `/sbin/apk`。动态版 `qemu-user` 在 chroot 里找不到宿主机的 `ld-linux`，会报 `chroot: failed to run command '/sbin/apk': No such file or directory`。装完若 `/proc/sys/fs/binfmt_misc/qemu-aarch64` 不存在，执行 `sudo systemctl restart systemd-binfmt`。
 
 全量构建：
 
@@ -122,11 +124,11 @@ sudo -E make          # 全流程
 
 ### 自动发布
 
-推 `v*` 标签（或在 Actions 里手动触发）即由 `.github/workflows/release.yml` 全量构建并发布 Release：
-先删掉同名 Release，再只上传 `dist/*.iso` 与 `dist/*.img`。
+推 `main`（或在 Actions 里手动触发）即由 `.github/workflows/release.yml` 三架构全量构建，并覆盖唯一的 `latest` Release：
+发布前先删掉旧 `latest`（连 tag）和其它历史 Release，只上传 `dist/*.iso` 与 `dist/*.img`，仓库里始终只有一个 Release。
 
 ```bash
-git tag v3.24.4 && git push origin v3.24.4
+git push origin main
 ```
 
 ## 四、验证结果
