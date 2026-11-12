@@ -17,7 +17,7 @@ ARCHS=${*:-$ARCHES}
 IMG="$DIST/linuxpe-${ALPINE_VER}-usb.img"
 mkdir -p "$DIST"
 
-NEED=$(du -sm "$OUT/EFI" "$OUT/grub.cfg" $(for a in $ARCHS; do echo "$OUT/$a"; done) 2>/dev/null | awk '{s+=$1} END{print s}')
+NEED=$(du -sm "$OUT/EFI" "$OUT/grub.cfg" "$OUT/grub" $(for a in $ARCHS; do echo "$OUT/$a"; done) 2>/dev/null | awk '{s+=$1} END{print s}')
 mep "内容约 ${NEED}M，镜像大小 $SIZE"
 
 rm -f "$IMG"
@@ -31,6 +31,7 @@ mount "${LD}p1" /mnt/lp-usb
 
 cp -r "$OUT/EFI" /mnt/lp-usb/
 cp "$OUT/grub.cfg" /mnt/lp-usb/
+cp -r "$OUT/grub" /mnt/lp-usb/
 for a in $ARCHS; do cp -r "$OUT/$a" /mnt/lp-usb/; done
 sync
 

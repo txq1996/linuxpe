@@ -1,0 +1,37 @@
+# linuxpe GRUB 主题
+#
+# 纯色背景 + 单色文字，不依赖任何图片资源：介质上只有 theme.txt 和
+# unicode.pf2 字体（由 03-build-grub.sh 拷到 /grub 下）。
+# 用了主题之后，GRUB 不再显示版本号和底部那行
+# "Use the ↑ and ↓ keys to select which entry is highlighted" 提示。
+
+desktop-color: "#0e1116"
+
+title-text: "linuxpe"
+title-font: "Unifont Regular 16"
+title-color: "#8fb6e8"
+
++ boot_menu {
+    left = 16%
+    top = 26%
+    width = 68%
+    height = 50%
+
+    item_font = "Unifont Regular 16"
+    item_color = "#8d97a5"
+    selected_item_color = "#ffffff"
+    item_height = 30
+    item_padding = 6
+    item_spacing = 6
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 16%
+    top = 82%
+    width = 68%
+    height = 6
+    fg_color = "#3f7fbf"
+    bg_color = "#1a1f27"
+    border_color = "#1a1f27"
+}

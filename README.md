@@ -60,6 +60,8 @@ EFI/BOOT/BOOTX64.EFI          x86_64 的 GRUB（890K）
 EFI/BOOT/BOOTAA64.EFI         aarch64 的 GRUB（972K）
 EFI/BOOT/BOOTLOONGARCH64.EFI  loongarch64 的 GRUB（1.3M）
 grub.cfg                      三架构共用，按固件报告的 CPU 自动选目录
+grub/fonts/unicode.pf2        菜单字体
+grub/themes/linuxpe/theme.txt 菜单主题（深色纯色，不显示版本号/按键提示）
 <arch>/kernel                 内核
 <arch>/initrd.img             完整根文件系统（155M / 124M / 78M）
 ```
@@ -96,12 +98,27 @@ sudo dd if=linuxpe-3.24.4-usb.img of=/dev/sdX bs=4M status=progress conv=fsync
 
 桌面和命令行通过内核参数 `linuxpe.mode=desktop|console` 区分，`/usr/local/bin/linuxpe-gui` 读 `/proc/cmdline` 决定是起 X 还是 agetty。
 
+菜单是 `boot/theme/theme.txt` 定义的深色主题，只用纯色背景，不依赖图片。
+
+**开机日志**：内核参数里没有 `quiet`，并带 `loglevel=7`，所以从 GRUB 交棒开始
+屏幕上一直有输出——内核解包 initrd、init 加载驱动、复制根文件系统到 RAM（每秒一个点）、
+OpenRC 起服务，不会出现"选完菜单黑屏等很久"。init 的每行日志还带内核启动秒数，
+一眼能看出卡在哪一步。
+
+两个 `console=` 都会收到内核日志，但 `/dev/console`（init、OpenRC、agetty 的输出）
+永远绑在最后一个上，所以 `console=ttyS0 console=tty0` 里 **tty0 在最后**：屏幕上有完整日志，
+串口仍然有内核消息，并且 inittab 里另有 ttyS0 的 agetty 可以登录。
+
+已知问题：QEMU 的 `-vga std` 上，GRUB 用 gfxterm 切过图形模式后，内核拿到的 framebuffer
+参数和实际模式不一致，开机头一两秒的控制台会花屏。init 里提前 `modprobe bochs`（QEMU 显卡的
+DRM 驱动），DRM 接管并重设模式后就恢复正常；真机和 `-vga virtio` 上没有这个问题。
+
 ### 传入启动脚本（linuxpe.script）
 
 内核参数再加一个 `linuxpe.script=<URL>`，开机后会自动把这个脚本取回来执行：
 
 ```text
-linux /x86_64/kernel ... quiet loglevel=4 linuxpe.mode=desktop linuxpe.script=http://192.168.1.10/setup.sh
+linux /x86_64/kernel ... loglevel=7 linuxpe.mode=desktop linuxpe.script=http://192.168.1.10/setup.sh
 ```
 
 - 网络没起来就一直重试（每 5 秒一次，不会放弃），地址是 http/https 都行；
@@ -167,9 +184,10 @@ webkit2gtk，体积从约 63 MB 涨到 365 MB。
 
 | 项 | 内容 |
 |---|---|
-| 面板 | 只保留一条顶栏（应用菜单 / 窗口列表 / 托盘 / 时钟 / 电源），去掉了默认的底部 dock 栏 |
+| 面板 | 只保留一条顶栏（应用菜单 / 窗口列表 / 托盘 / 时钟），没有底部 dock；也没有 actions 插件，所以右侧不会出现用户名 |
 | 工作区 | `workspace_count=1`，顶栏不再有 4 个工作区切换器 |
-| 外观 | GTK 主题 `Adwaita-dark` + `Adwaita` 图标主题，桌面改深色纯色底 |
+| 外观 | GTK `Adwaita` + `ApplicationPreferDarkTheme`（镜像里没有 Adwaita-dark 主题目录）+ `Adwaita` 图标主题，桌面深色纯色底 |
+| 桌面底 | 在 `startxfce4` 之前就把 `/backdrop` 属性写好，xfdesktop 一起来就是深色，不会先闪一下默认壁纸 |
 | 菜单 | `Exec` 指向的程序不存在的 `.desktop` 在构建时删掉，菜单里不会有点不开的项 |
 | 分辨率 | GRUB `gfxmode=auto` + `gfxpayload=keep` 选最高模式，进 X 后再 `xrandr --auto` 兜底 |
 

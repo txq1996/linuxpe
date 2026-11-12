@@ -127,6 +127,16 @@ EOF
 #!/bin/sh
 # 先让 X 用输出设备的首选（通常也是最高）分辨率，再起会话
 xrandr --auto 2>/dev/null
+
+# xfdesktop 启动时如果 /backdrop 属性还不存在，会先画内置蓝色渐变壁纸，
+# 等兜底脚本改完再重画，看起来就是"先出壁纸，再变纯色"。
+# 所以在会话起来之前就把深色属性写进 xfconf：xfconfd 是 D-Bus 激活的，
+# 这里先把会话总线起好（startxfce4 发现已经有总线就不会再起一个）。
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-launch >/dev/null 2>&1; then
+    eval "$(dbus-launch --sh-syntax --exit-with-session)"
+fi
+/usr/local/bin/linuxpe-backdrop --early
+
 exec startxfce4
 EOF
             # xfce4-session 需要 dbus 会话总线；startxfce4 会用 dbus-launch

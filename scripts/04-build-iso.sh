@@ -65,6 +65,7 @@ for a in $LIST; do
     idx=$((idx + 1))
 done
 cp "$OUT/grub.cfg" "$ROOT/grub.cfg"
+cp -a "$OUT/grub" "$ROOT/"
 
 if [ "$WHAT" = all ]; then
     ISO="$DIST/linuxpe-${ALPINE_VER}-all.iso"

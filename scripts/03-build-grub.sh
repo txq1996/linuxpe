@@ -17,7 +17,7 @@ HOSTR="$WORK/build/x86_64"          # 提供 grub-mkimage 二进制
 CANDS="normal configfile search search_fs_file search_fs_uuid search_label
        fat iso9660 udf part_gpt part_msdos part_apple
        linux initrd echo test ls cat reboot halt sleep
-       serial terminal all_video gfxterm font gfxterm_background png efi_gop
+       serial terminal all_video gfxterm gfxmenu font gfxterm_background png efi_gop
        efifwsetup"
 
 mkdir -p "$OUT/EFI/BOOT"
@@ -52,4 +52,11 @@ done
 
 chown -R "${SUDO_USER:-root}": "$OUT/EFI" 2>/dev/null || true
 cp "$REPO/boot/grub.cfg" "$OUT/grub.cfg"
-chown "${SUDO_USER:-root}": "$OUT/grub.cfg" 2>/dev/null || true
+
+# --- 菜单主题：字体 + theme.txt 放到介质根目录的 /grub 下 -------------------
+# grub.cfg 里用 loadfont /grub/fonts/unicode.pf2 和 set theme=... 引用；
+# unicode.pf2 来自 rootfs 里的 grub 包（运行期不需要它，只在引导菜单用）。
+mkdir -p "$OUT/grub/fonts" "$OUT/grub/themes/linuxpe"
+cp "$HOSTR/usr/share/grub/unicode.pf2" "$OUT/grub/fonts/unicode.pf2"
+cp "$REPO/boot/theme/theme.txt"        "$OUT/grub/themes/linuxpe/theme.txt"
+chown -R "${SUDO_USER:-root}": "$OUT/grub.cfg" "$OUT/grub" 2>/dev/null || true

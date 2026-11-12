@@ -9,12 +9,16 @@
 #      —— 内核早期探测时 /sbin/modprobe 还不存在，不重放就一个驱动都没有，
 #         典型症状就是 Hyper-V 里键盘敲不动、网卡磁盘看不见
 #   3. 复制到 tmpfs，switch_root 过去（tmpfs 是真实根，df/findmnt 正常）
+#
+# 每一步都往控制台打一行日志（带内核启动秒数）。grub.cfg 里没有 quiet，
+# 所以内核的详细日志也在屏幕上，开机过程中不会长时间黑屏。
 # ---------------------------------------------------------------------------
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 
-msg() { printf '\033[1;32m[linuxpe]\033[0m %s\n' "$*"; }
+uptime_s() { cut -d. -f1 /proc/uptime 2>/dev/null || echo 0; }
+msg() { printf '\033[1;32m[linuxpe %3ss]\033[0m %s\n' "$(uptime_s)" "$*"; }
 
 # --- 虚拟文件系统 ----------------------------------------------------------
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
@@ -27,16 +31,20 @@ mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm 2>/dev/null
 mount -t tmpfs -o mode=0755 tmpfs /run 2>/dev/null
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp 2>/dev/null
 
+msg "virtual filesystems ready"
+
 # --- 第一层：总线与平台驱动 ------------------------------------------------
 # 必须先加载总线本身，它的子设备才会出现在 /sys/bus 上
+msg "loading bus drivers (hyperv / virtio / pci)"
 for m in hv_vmbus hv_utils hv_balloon virtio virtio_pci virtio_mmio virtio_ring; do
     modprobe "$m" 2>/dev/null
 done
 
 # --- 第二层：常见外设驱动 --------------------------------------------------
+msg "loading device drivers (storage / net / usb / input)"
 for m in \
     hv_storvsc hv_netvsc hyperv_keyboard hyperv_drm hyperv_fb hid_hyperv \
-    virtio_blk virtio_scsi virtio_net virtio_gpu virtio_input \
+    virtio_blk virtio_scsi virtio_net virtio_gpu virtio_input bochs \
     ahci libata sd_mod sr_mod nvme usb-storage xhci-hcd xhci-pci \
     e1000 e1000e igb ixgbe i40e ice tg3 bnx2 bnx2x r8169 mlx4_core mlx5_core \
     i8042 psmouse usbhid hid_generic atkbd; do
@@ -44,6 +52,7 @@ for m in \
 done
 
 # --- 第三层：重放 uevent，把剩下的设备全部带起来 --------------------------
+msg "replaying uevents"
 mdev -s 2>/dev/null
 for f in /sys/bus/*/devices/*/uevent; do
     [ -w "$f" ] && echo add > "$f" 2>/dev/null
@@ -58,25 +67,33 @@ while [ $i -lt 30 ]; do
 done
 
 msg "arch=$(uname -m)  kernel=$(uname -r)"
-msg "net:    $(ls /sys/class/net 2>/dev/null | tr '\n' ' ')"
-msg "disks:  $(ls /sys/block 2>/dev/null | tr '\n' ' ')"
-[ -e /dev/input/event0 ] && msg "input:  keyboard detected"
-
-
+msg "net:   $(ls /sys/class/net 2>/dev/null | tr '\n' ' ')"
+msg "disks: $(ls /sys/block 2>/dev/null | tr '\n' ' ')"
+[ -e /dev/input/event0 ] && msg "input: keyboard detected"
 
 # --- 复制到 tmpfs，做成真正的根 --------------------------------------------
 mkdir -p /newroot
 mount -t tmpfs -o mode=0755 tmpfs /newroot || exec /bin/sh
+
+# 这一步要拷贝几百 MB，是整个开机里最慢的一段：先打一行提示，
+# 再每秒打一个点，免得又变成"黑屏等很久"。
+msg "copying root filesystem to RAM (this is the slow part)"
+t0=$(uptime_s)
+( while :; do printf '.'; sleep 1; done ) &
+spinner=$!
 
 for d in bin etc lib lib64 opt root sbin srv usr var; do
     [ -e "/$d" ] && cp -a "/$d" /newroot/ 2>/dev/null
 done
 [ -e /init ] && cp -a /init /newroot/init 2>/dev/null
 
+kill "$spinner" 2>/dev/null
+printf '\n'
+
 mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run /newroot/tmp \
          /newroot/dev/pts /newroot/dev/shm /newroot/newroot /newroot/mnt /newroot/media
 
-msg "root filesystem copied to RAM, switching root..."
+msg "root filesystem in RAM ($(($(uptime_s) - t0))s), switching root..."
 
 mount --move /dev /newroot/dev
 mount --move /proc /newroot/proc
