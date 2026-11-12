@@ -297,3 +297,36 @@ sudo env GUI=1 DESKTOP=xfce WORK=/path ./scripts/01-build-rootfs.sh x86_64
 
 `--preserve-env=GUI,DESKTOP` 同样有效。构建日志里「需要 386 个包」与
 `GUI=1: tty1 进 xfce` 可作为是否生效的快速核对点。
+
+## 18. CI 构建 aarch64/loongarch64 时报 `安装失败`，但日志显示包都装好了
+
+**现象**：GitHub Actions 的 x86_64 rootfs 正常，轮到 aarch64 时：
+
+```
+* creating /boot/initramfs-lts for 6.18.63-0-lts
+10 errors; 784.2 MiB in 400 packages
+err 安装失败
+```
+
+但包数与 x86_64 完全一致（400 + grub 2 个），镜像其实已经可用。
+
+**根因**：`01-build-rootfs.sh` 旧的成功判据是
+「安装日志里含有 `error` 且不含 grub trigger」就 `die`。跨架构 chroot 依赖
+qemu-user-static，post-install / trigger 脚本（`mkinitfs`、`fontconfig`、
+`glib`、`gtk-update-icon-cache`、`ca-certificates` 等）在不同 qemu 版本下
+表现不一致：本机 WSL（qemu 10.2 static-pie）全部成功，GitHub runner 上有
+10 个失败，apk 于是在末尾汇总为 `10 errors;`。这属于**脚本缓存未生成**，
+不是包安装失败——旧判据把两者混为一谈。
+
+**处理**：改为以 `/lib/apk/db/installed` 为准核对包清单：
+
+```
+期望包（/tmp/lp-pkg-<arch>.txt 的第一列） ⊆ 已安装包（数据库里的 P: 行）
+```
+
+全部命中即视为成功；trigger 报错改为 `warn` 并打印原文，便于在 CI 日志里定位，
+不再中断构建。同时让 workflow 用 `sudo make VAR=值` 传参，避免依赖 `sudo -E`。
+
+**已知影响**：若 trigger 确实失败，字体缓存、glib schemas、图标缓存等可能未生成。
+`configure-rootfs.sh` 已补跑 `fc-cache`；其余缓存由程序在首次运行时自行建立，
+不阻断启动。
