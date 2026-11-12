@@ -39,7 +39,7 @@ for m in \
     virtio_blk virtio_scsi virtio_net virtio_gpu virtio_input \
     ahci libata sd_mod sr_mod nvme usb-storage xhci-hcd xhci-pci \
     e1000 e1000e igb ixgbe i40e ice tg3 bnx2 bnx2x r8169 mlx4_core mlx5_core \
-    atkbd; do
+    i8042 psmouse usbhid hid_generic atkbd; do
     modprobe "$m" 2>/dev/null
 done
 

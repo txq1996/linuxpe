@@ -1,0 +1,21 @@
+# GUI=1 DESKTOP=xfce —— XFCE 精简套件
+# 刻意不装 xfce4 元包和 tumbler：xfce4 元包会拉 tumbler -> libgepub
+# -> webkit2gtk，凭空多出约 180 MB，再加 gstreamer/ffmpeg 约 60 MB。
+exo
+garcon
+libxfce4ui
+libxfce4util
+libxfce4windowing
+thunar
+xfce4-appfinder
+xfce4-panel
+xfce4-power-manager
+xfce4-session
+xfce4-settings
+xfce4-terminal
+xfconf
+xfdesktop
+xfwm4
+
+# startxfce4 需要 dbus-launch 建会话总线
+dbus-x11

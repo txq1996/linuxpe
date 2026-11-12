@@ -31,6 +31,14 @@ mep "更新索引"
 chroot "$R" /sbin/apk update 2>&1 | tail -1
 
 PKGS=$(grep -vE '^\s*(#|$)' "$REPO/config/packages.txt" | tr '\n' ' ')
+# GUI=1 时叠加超轻量 X 桌面，默认构建不受影响
+if [ "${GUI:-0}" = 1 ]; then
+    DESKTOP=${DESKTOP:-fluxbox}
+    GUI_PKGS="$REPO/config/packages-gui-$DESKTOP.txt"
+    [ -f "$GUI_PKGS" ] || die "未知桌面 DESKTOP=$DESKTOP（可用: $(ls "$REPO"/config/packages-gui-*.txt | sed 's/.*packages-gui-//; s/\.txt//' | tr '\n' ' ')）"
+    PKGS="$PKGS $(grep -vE '^\s*(#|$)' "$REPO/config/packages-gui.txt" | tr '\n' ' ')"
+    PKGS="$PKGS $(grep -vE '^\s*(#|$)' "$GUI_PKGS" | tr '\n' ' ')"
+fi
 mep "解析依赖"
 # shellcheck disable=SC2086
 chroot "$R" /sbin/apk add --simulate $PKGS 2>&1 \

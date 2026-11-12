@@ -6,7 +6,7 @@ x86_64 / aarch64 / loongarch64 共用一套构建，UEFI 引导，全内存运�
 |---|---|
 | 基础系统 | Alpine Linux 3.24.4 |
 | 内核 | 6.18.62-0-lts（Alpine linux-lts） |
-| 引导 | GRUB 2.14，单文件 EFI + 外置 grub.cfg，**菜单英文** |
+| 引导 | GRUB 2.14，单文件 EFI + 外置 grub.cfg，**菜单英文**，可选桌面 / 命令行 / 固件设置 |
 | 根文件系统 | 全部打进 initrd，解包即内存运行，**启动后可移除介质** |
 | 主机名 | `linux` |
 | 账号 | `root` / `root` |
@@ -80,6 +80,17 @@ sudo dd if=linuxpe-3.24.4-usb.img of=/dev/sdX bs=4M status=progress conv=fsync
 
 **虚拟机 / BMC**：直接把 ISO 当光驱挂上，三架构固件各自会选中自己那条 El Torito 引导项。
 
+### 引导菜单
+
+| 菜单项 | 行为 |
+|---|---|
+| `linuxpe Desktop - <arch>` | 进图形桌面（默认项，仅 `GUI=1` 构建的镜像） |
+| `linuxpe Command Line - <arch>` | tty1 直接给 root shell，不起 X |
+| `BIOS Setup` | 调用 UEFI `fwsetup` 重启进固件设置；OVMF 下先进 Boot Manager，再选 `EFI Firmware Setup` |
+| `Boot from local disk` / `Reboot` / `Power off` | 退出 GRUB 从本地盘启动 / 重启 / 关机 |
+
+桌面和命令行通过内核参数 `linuxpe.mode=desktop|console` 区分，`/usr/local/bin/linuxpe-gui` 读 `/proc/cmdline` 决定是起 X 还是 agetty。
+
 ## 三、构建
 
 依赖：Linux（本项目在 WSL2 Ubuntu 上验证）、`podman` 不用、`qemu-user-static`（跨架构 chroot 跑 apk）、`xorriso`、`mtools`、`squashfs` 不需要、`grub-efi-amd64-bin` 不强制（用 Alpine 自带的 grub-mkimage）。
@@ -121,6 +132,28 @@ sudo -E make          # 全流程
 ```
 
 改软件包只动 `config/packages.txt`，改密码/主机名改 `scripts/configure-rootfs.sh` 顶部变量，改引导菜单改 `boot/grub.cfg`（改完只需重做 03/04/05，不用重建 rootfs）。
+
+### 带 GUI 桌面的调试镜像
+
+`GUI=1` 会额外安装 Xorg + eudev，并按 `DESKTOP` 选择桌面（默认 `fluxbox`，可选 `xfce`），
+tty1 开机直接进桌面，tty2 保留 root shell，串口行为不变。默认构建不受影响。
+包清单：`config/packages-gui.txt`（公共 X 栈）+ `config/packages-gui-<desktop>.txt`。
+
+`xfce` 是精简套件，不装 `xfce4` 元包和 `tumbler`——元包会经 libgepub 拉入
+webkit2gtk，体积从约 63 MB 涨到 365 MB。
+
+```bash
+sudo -E GUI=1 DESKTOP=xfce ./scripts/01-build-rootfs.sh x86_64
+sudo -E ./scripts/02-build-initrd.sh x86_64
+sudo -E ./scripts/03-build-grub.sh x86_64
+sudo -E ./scripts/04-build-iso.sh x86_64     # dist/linuxpe-3.24.4-x86_64.iso
+```
+
+三架构都适用：把 `x86_64` 换成 `aarch64` / `loongarch64`，最后用
+`04-build-iso.sh all` 生成三合一 ISO。
+
+Xorg 的 libinput 只认 udev 的枚举结果，而 linuxpe 平时只有 mdev；`linuxpe-gui` 会先起 `udevd`
+并 `udevadm trigger`，再 `startx`。桌面右键是 fluxbox 菜单，菜单里有 Terminal。
 
 ### 自动发布
 

@@ -1,0 +1,3 @@
+# GUI=1 DESKTOP=fluxbox（默认）
+fluxbox
+xterm

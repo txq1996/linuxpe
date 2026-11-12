@@ -23,7 +23,6 @@ util-linux
 procps-ng
 psmisc
 less
-vim
 tmux
 screen
 rsync
@@ -70,12 +69,10 @@ iproute2
 iputils
 ethtool
 tcpdump
-nmap
 socat
 iperf3
 mtr
 traceroute
-nfs-utils
 cifs-utils
 
 # --- 硬件信息 ---

@@ -17,7 +17,8 @@ HOSTR="$WORK/build/x86_64"          # 提供 grub-mkimage 二进制
 CANDS="normal configfile search search_fs_file search_fs_uuid search_label
        fat iso9660 udf part_gpt part_msdos part_apple
        linux initrd echo test ls cat reboot halt sleep
-       serial terminal all_video gfxterm font gfxterm_background png efi_gop"
+       serial terminal all_video gfxterm font gfxterm_background png efi_gop
+       efifwsetup"
 
 mkdir -p "$OUT/EFI/BOOT"
 

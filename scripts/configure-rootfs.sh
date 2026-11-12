@@ -6,6 +6,8 @@ source "$(dirname "$0")/lib.sh"
 R=${1:?}; ARCH=${2:?}
 HOST=${HOST:-linux}
 ROOT_PASS=${ROOT_PASS:-root}
+GUI=${GUI:-0}          # GUI=1: tty1 直接进超轻量 X 桌面（见 config/packages-gui*.txt）
+DESKTOP=${DESKTOP:-fluxbox}
 
 mount --bind /dev "$R/dev" 2>/dev/null || true
 mount -t proc proc "$R/proc" 2>/dev/null || true
@@ -44,7 +46,13 @@ case "$ARCH" in
     *)       CON=ttyS0 ;;
 esac
 
-cat > "$R/etc/inittab" <<'EOF'
+if [ "$GUI" = 1 ]; then
+    TTY1_LINE='tty1::respawn:/usr/local/bin/linuxpe-gui'
+else
+    TTY1_LINE='tty1::respawn:/sbin/agetty --autologin root --noclear tty1 linux'
+fi
+
+cat > "$R/etc/inittab" <<EOF
 # /etc/inittab —— busybox init
 ::sysinit:/sbin/openrc sysinit
 ::sysinit:/sbin/openrc boot
@@ -54,13 +62,88 @@ cat > "$R/etc/inittab" <<'EOF'
 ::shutdown:/sbin/openrc shutdown
 
 # 本机控制台，自动以 root 登录
-tty1::respawn:/sbin/agetty --autologin root --noclear tty1 linux
+$TTY1_LINE
 EOF
 
 if [ "$ARCH" = aarch64 ]; then
     echo "ttyAMA0::respawn:/sbin/agetty --autologin root -L ttyAMA0 115200 vt100" >> "$R/etc/inittab"
 else
     echo "ttyS0::respawn:/sbin/agetty --autologin root -L ttyS0 115200 vt100"   >> "$R/etc/inittab"
+fi
+
+# --- 可选：超轻量 X 桌面（GUI=1）------------------------------------------
+# tty1 进 X，tty2 保留一个 root shell；串口不受影响。
+if [ "$GUI" = 1 ]; then
+    echo 'tty2::respawn:/sbin/agetty --autologin root --noclear tty2 linux' >> "$R/etc/inittab"
+
+    mkdir -p "$R/usr/local/bin"
+    cat > "$R/usr/local/bin/linuxpe-gui" <<'EOF'
+#!/bin/sh
+# tty1 的图形会话：先让 udev 枚举键鼠，再启动 X。
+# linuxpe 平时只有 mdev，而 Xorg 的 libinput 只认 udev 的枚举结果。
+export HOME=/root
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+
+# GRUB 菜单选 Command Line 时，tty1 直接给登录 shell，不起 X
+case " $(cat /proc/cmdline 2>/dev/null) " in
+    *linuxpe.mode=console*)
+        exec /sbin/agetty --autologin root --noclear tty1 linux ;;
+esac
+
+mkdir -p /run/udev /tmp/.X11-unix
+
+if ! pidof udevd >/dev/null 2>&1; then
+    for d in /usr/lib/udev/udevd /lib/udev/udevd "$(command -v udevd 2>/dev/null)"; do
+        [ -n "$d" ] && [ -x "$d" ] && { "$d" --daemon 2>/dev/null; break; }
+    done
+fi
+udevadm trigger --action=add >/dev/null 2>&1
+udevadm settle --timeout=5 >/dev/null 2>&1
+
+exec startx -- :0 vt1 -nolisten tcp
+EOF
+    chmod 755 "$R/usr/local/bin/linuxpe-gui"
+
+    case "$DESKTOP" in
+        fluxbox)
+            cat > "$R/root/.xinitrc" <<'EOF'
+#!/bin/sh
+fbsetroot -solid '#2e3440' 2>/dev/null
+xterm -fa 'DejaVu Sans Mono' -fs 11 -bg '#1e1e1e' -fg '#dcdcdc' &
+exec fluxbox
+EOF
+            mkdir -p "$R/root/.fluxbox"
+            cat > "$R/root/.fluxbox/menu" <<'EOF'
+[begin] (linuxpe)
+  [exec] (Terminal) {xterm}
+  [exec] (Restart Fluxbox) {fluxbox -restart}
+  [separator]
+  [exit] (Exit)
+[end]
+EOF
+            ;;
+        xfce)
+            cat > "$R/root/.xinitrc" <<'EOF'
+#!/bin/sh
+exec startxfce4
+EOF
+            # xfce4-session 需要 dbus 会话总线；startxfce4 会用 dbus-launch
+            chroot "$R" rc-update add dbus default 2>/dev/null || true
+            ;;
+        *)
+            die "未知桌面 DESKTOP=$DESKTOP"
+            ;;
+    esac
+    chmod 755 "$R/root/.xinitrc"
+
+    # xorg-server 硬依赖 mesa-egl，会拖进 libgallium + libLLVM（约 225M）。
+    # 这套桌面只用 X11 2D（pixman/fb），不需要 GL，把大块二进制去掉。
+    rm -f "$R"/usr/lib/libLLVM.so.* "$R"/usr/lib/libgallium-*.so 2>/dev/null
+    rm -rf "$R"/usr/lib/dri
+    # spirv-tools 只是 mesa 的调试工具，X11 2D 用不到
+    rm -f "$R"/usr/bin/spirv-*
+
+    ok "GUI=1: tty1 进 $DESKTOP，tty2 为 root shell"
 fi
 
 # --- 登录时打印硬件/IP ----------------------------------------------------

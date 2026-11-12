@@ -54,6 +54,9 @@ jobs:
           WORK: ${{ runner.temp }}/linuxpe-work
           MIRROR: https://dl-cdn.alpinelinux.org/alpine
           FALLBACK_MIRROR: https://mirrors.aliyun.com/alpine
+          GUI: 1
+          DESKTOP: xfce
+          SIZE: 1024M
         run: |
           sudo -E make
           ls -lh dist
@@ -84,5 +87,5 @@ jobs:
           构建时间 (UTC)：$(date -u +%FT%TZ)
           运行记录：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
 
-          附件为 x86_64 / aarch64 / loongarch64 三架构合一的 ISO 与 U 盘镜像。" \
+          附件为 x86_64 / aarch64 / loongarch64 三架构合一的 XFCE 精简桌面 ISO 与 U 盘镜像。" \
             --latest
