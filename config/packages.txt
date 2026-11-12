@@ -19,7 +19,31 @@ linux-firmware-none
 
 # --- shell 与基础 ---
 bash
-util-linux
+# util-linux 按需装子包：元包会把 mount/umount（真二进制、setuid）装进来，
+# 和 busybox-suid 的 /bin/bbsuid 抢同一路径，导致每次 apk add 都打一行
+# "1 error"（symlink -> /bin/bbsuid 返回 EEXIST）。改由 busybox 提供 mount/umount。
+agetty
+blkid
+cfdisk
+dmesg
+findmnt
+flock
+fstrim
+hexdump
+logger
+losetup
+lsblk
+lscpu
+mcookie
+partx
+runuser
+setarch
+setpriv
+sfdisk
+util-linux-misc
+util-linux-openrc
+uuidgen
+wipefs
 procps-ng
 psmisc
 less
@@ -72,7 +96,6 @@ tcpdump
 socat
 iperf3
 mtr
-traceroute
 cifs-utils
 
 # --- 硬件信息 ---

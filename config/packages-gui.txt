@@ -8,7 +8,11 @@ xkeyboard-config
 eudev
 xinit
 xauth
+xrandr
 
 # 字体（Xft 至少要有一套 TTF）
 font-dejavu
 font-misc-misc
+
+# 图标主题（默认只有 hicolor，菜单/面板会没图标）
+adwaita-icon-theme

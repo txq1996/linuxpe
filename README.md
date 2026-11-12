@@ -96,6 +96,22 @@ sudo dd if=linuxpe-3.24.4-usb.img of=/dev/sdX bs=4M status=progress conv=fsync
 
 桌面和命令行通过内核参数 `linuxpe.mode=desktop|console` 区分，`/usr/local/bin/linuxpe-gui` 读 `/proc/cmdline` 决定是起 X 还是 agetty。
 
+### 传入启动脚本（linuxpe.script）
+
+内核参数再加一个 `linuxpe.script=<URL>`，开机后会自动把这个脚本取回来执行：
+
+```text
+linux /x86_64/kernel ... quiet loglevel=4 linuxpe.mode=desktop linuxpe.script=http://192.168.1.10/setup.sh
+```
+
+- 网络没起来就一直重试（每 5 秒一次，不会放弃），地址是 http/https 都行；
+- 取回后存到 `/run/linuxpe/boot.sh`，以 root 执行；
+- **图形模式**：等 `:0` 起来后弹一个 `xfce4-terminal` 窗口跑它，输出可见、也能交互，窗口在脚本结束后保留；
+- **命令行模式**：输出打到 `/dev/console`，同时记到 `/var/log/linuxpe-bootscript.log`。
+
+临时用：GRUB 菜单上按 `e`，在 `linux` 那一行末尾追加该参数；
+要固定下来就改镜像里的 `/` 根目录 `grub.cfg` 或构盘时的 `boot/grub.cfg`。
+
 ## 三、构建
 
 依赖：Linux（本项目在 WSL2 Ubuntu 上验证）、`podman` 不用、`qemu-user-static`（跨架构 chroot 跑 apk）、`xorriso`、`mtools`、`squashfs` 不需要、`grub-efi-amd64-bin` 不强制（用 Alpine 自带的 grub-mkimage）。
@@ -146,6 +162,16 @@ tty1 开机直接进桌面，tty2 保留 root shell，串口行为不变。默�
 
 `xfce` 是精简套件，不装 `xfce4` 元包和 `tumbler`——元包会经 libgepub 拉入
 webkit2gtk，体积从约 63 MB 涨到 365 MB。
+
+界面做了这些预置（`config/xfce/`，直接写进 rootfs 的 xfconf）：
+
+| 项 | 内容 |
+|---|---|
+| 面板 | 只保留一条顶栏（应用菜单 / 窗口列表 / 托盘 / 时钟 / 电源），去掉了默认的底部 dock 栏 |
+| 工作区 | `workspace_count=1`，顶栏不再有 4 个工作区切换器 |
+| 外观 | GTK 主题 `Adwaita-dark` + `Adwaita` 图标主题，桌面改深色纯色底 |
+| 菜单 | `Exec` 指向的程序不存在的 `.desktop` 在构建时删掉，菜单里不会有点不开的项 |
+| 分辨率 | GRUB `gfxmode=auto` + `gfxpayload=keep` 选最高模式，进 X 后再 `xrandr --auto` 兜底 |
 
 ```bash
 sudo -E GUI=1 DESKTOP=xfce ./scripts/01-build-rootfs.sh x86_64

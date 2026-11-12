@@ -50,19 +50,40 @@ fetch_packages "$ARCH" "/tmp/lp-pkg-$ARCH.txt" "$WORK/repo/$ARCH"
 mep "离线安装到 rootfs"
 # 只安装本次解析出的包：repo 缓存里可能残留旧版本/已从 packages.txt 移除的包，
 # 直接 cp *.apk 会把它们一起装进 rootfs。
-rm -rf "$R/tmp/repo"; mkdir -p "$R/tmp/repo"
+rm -rf "$R/tmp/repo" "$R/tmp/repo-noscripts"
+mkdir -p "$R/tmp/repo" "$R/tmp/repo-noscripts"
 while read -r n v; do
     [ -z "$n" ] && continue
     [ -f "$WORK/repo/$ARCH/$n-$v.apk" ] || die "缓存缺少 $n $v ($ARCH)"
-    cp "$WORK/repo/$ARCH/$n-$v.apk" "$R/tmp/repo/"
+    case "$n" in
+        grub|grub-efi|grub-bios) cp "$WORK/repo/$ARCH/$n-$v.apk" "$R/tmp/repo-noscripts/" ;;
+        *) cp "$WORK/repo/$ARCH/$n-$v.apk" "$R/tmp/repo/" ;;
+    esac
 done < "/tmp/lp-pkg-$ARCH.txt"
 chroot "$R" /bin/sh -c "cd /tmp/repo && apk add --no-network --no-progress /tmp/repo/*.apk" \
     > "/tmp/lp-install-$ARCH.log" 2>&1 || true
+
+# grub 的 trigger 会跑 grub-probe，chroot 里没有块设备必然失败；apk 会把 grub
+# 记成 broken，之后在 PE 里每次 apk 操作都固定报一行 "1 error"，apk fix 也会
+# 一直想把 grub 重装。所以 grub 单独装，跳过它的脚本（EFI 由 03 用 grub-mkimage
+# 生成，运行期用不到这些 trigger）。
+chroot "$R" /bin/sh -c "cd /tmp/repo-noscripts && apk add --scripts=no --no-network --no-progress /tmp/repo-noscripts/*.apk" \
+    >> "/tmp/lp-install-$ARCH.log" 2>&1 || true
 grep -q 'error' "/tmp/lp-install-$ARCH.log" && \
     ! grep -qE 'grub-[0-9.]+-r[0-9]+\.trigger' "/tmp/lp-install-$ARCH.log" && {
         tail -5 "/tmp/lp-install-$ARCH.log"; die "安装失败"; }
 tail -1 "/tmp/lp-install-$ARCH.log"
-rm -rf "$R/tmp/repo" "$R/var/cache/apk"/*
+rm -rf "$R/tmp/repo" "$R/tmp/repo-noscripts" "$R/var/cache/apk"/*
+
+# apk add <本地.apk> 会把 "名字><校验和" 写进 world，而那些 .apk 装完就删了，
+# 之后在 PE 里每次 apk 操作都会因为找不到对应文件默默记一次 "1 error"。
+# 按 packages.txt 的显式清单重写成普通名字。
+: > "$R/etc/apk/world"
+for p in $(printf '%s\n' $PKGS | sort -u); do
+    printf '%s
+
+' "$p" >> "$R/etc/apk/world"
+done
 
 mep "系统配置"
 bash "$REPO/scripts/configure-rootfs.sh" "$R" "$ARCH"

@@ -125,16 +125,51 @@ EOF
         xfce)
             cat > "$R/root/.xinitrc" <<'EOF'
 #!/bin/sh
+# 先让 X 用输出设备的首选（通常也是最高）分辨率，再起会话
+xrandr --auto 2>/dev/null
 exec startxfce4
 EOF
             # xfce4-session 需要 dbus 会话总线；startxfce4 会用 dbus-launch
             chroot "$R" rc-update add dbus default 2>/dev/null || true
+
+            # 预置面板/窗管/外观：只留一条顶栏，取消 4 个工作区，深色主题
+            XF="$R/root/.config/xfce4/xfconf/xfce-perchannel-xml"
+            mkdir -p "$XF"
+            cp "$REPO/config/xfce/xfce4-panel.xml" "$XF/"
+            cp "$REPO/config/xfce/xfwm4.xml"       "$XF/"
+            cp "$REPO/config/xfce/xsettings.xml"   "$XF/"
+
+            # 桌面背景改深色纯色（显示器名不固定，进会话后按实际路径改）
+            mkdir -p "$R/usr/local/bin" "$R/root/.config/autostart"
+            cp "$REPO/config/xfce/linuxpe-backdrop.sh" "$R/usr/local/bin/linuxpe-backdrop"
+            chmod 755 "$R/usr/local/bin/linuxpe-backdrop"
+            cp "$REPO/config/xfce/linuxpe-backdrop.desktop" "$R/root/.config/autostart/"
             ;;
         *)
             die "未知桌面 DESKTOP=$DESKTOP"
             ;;
     esac
     chmod 755 "$R/root/.xinitrc"
+
+    # 精简菜单：Exec 指向的程序不存在的 .desktop 直接删掉，
+    # 免得菜单/设置里出现点了没反应的条目
+    for f in "$R"/usr/share/applications/*.desktop; do
+        [ -f "$f" ] || continue
+        line=$(sed -n 's/^Exec=//p' "$f" | head -1)
+        exe=$(echo "$line" | awk '{print $1}' | tr -d '"')
+        if [ "$exe" = "env" ]; then
+            exe=$(echo "$line" | awk '{for (i = 2; i <= NF; i++) if ($i !~ /=/) { print $i; exit }}')
+        fi
+        [ -n "$exe" ] || continue
+        case "$exe" in
+            /*) [ -x "$R$exe" ] && continue ;;
+            *)  if [ -x "$R/usr/bin/$exe" ] || [ -x "$R/bin/$exe" ] \
+                   || [ -x "$R/usr/sbin/$exe" ] || [ -x "$R/sbin/$exe" ]; then
+                    continue
+                fi ;;
+        esac
+        rm -f "$f"
+    done
 
     # xorg-server 硬依赖 mesa-egl，会拖进 libgallium + libLLVM（约 225M）。
     # 这套桌面只用 X11 2D（pixman/fb），不需要 GL，把大块二进制去掉。
@@ -182,8 +217,42 @@ start_pre() {
 EOF
 chmod 755 "$R/etc/init.d/linuxpe-net"
 
+# --- 启动脚本：内核参数 linuxpe.script=<URL> ----------------------------
+mkdir -p "$R/usr/local/sbin"
+cp "$REPO/config/bootscript.sh" "$R/usr/local/sbin/linuxpe-bootscript"
+chmod 755 "$R/usr/local/sbin/linuxpe-bootscript"
+
+cat > "$R/etc/init.d/linuxpe-bootscript" <<'EOF'
+#!/sbin/openrc-run
+description="Fetch and run the script given by linuxpe.script= on the kernel command line"
+
+depend() {
+    need localmount
+    after linuxpe-net
+}
+
+start() {
+    if ! grep -q 'linuxpe\.script=' /proc/cmdline 2>/dev/null; then
+        einfo "linuxpe.script not set, nothing to do"
+        return 0
+    fi
+    ebegin "Fetching boot script"
+    start-stop-daemon --start --background --make-pidfile \
+        --pidfile /run/linuxpe-bootscript.pid \
+        --exec /usr/local/sbin/linuxpe-bootscript
+    eend $?
+}
+
+stop() {
+    start-stop-daemon --stop --pidfile /run/linuxpe-bootscript.pid --retry TERM/5 >/dev/null 2>&1
+    rm -f /run/linuxpe-bootscript.pid
+    return 0
+}
+EOF
+chmod 755 "$R/etc/init.d/linuxpe-bootscript"
+
 # --- 服务自启 -------------------------------------------------------------
-for svc in sshd networking linuxpe-net local; do
+for svc in sshd networking linuxpe-net linuxpe-bootscript local; do
     chroot "$R" rc-update add "$svc" default 2>/dev/null || true
 done
 chroot "$R" rc-update del hwclock boot 2>/dev/null || true

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=linuxpe backdrop
+Comment=Set a dark solid desktop background
+Exec=/usr/local/bin/linuxpe-backdrop
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
