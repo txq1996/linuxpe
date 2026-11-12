@@ -55,6 +55,16 @@ gzip
 xz
 zstd
 unzip
+
+# --- 常用工具（维护盘上手就用）---
+# nano    比 vi 省事的编辑器
+# btop    CPU/内存/磁盘/网络的实时面板（终端里）
+# ncdu    磁盘占用分析，进目录就能看出谁在占空间
+# ripgrep 递归搜文件内容（rg，比 grep 快一个数量级，默认尊重 .gitignore）
+nano
+btop
+ncdu
+ripgrep
 curl
 wget
 htop

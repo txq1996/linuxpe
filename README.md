@@ -22,23 +22,62 @@ x86_64 / aarch64 / loongarch64 共用一套构建，UEFI 引导，全内存运�
 插回来自动重新申请。开机后才插上的 USB 网卡、驱动晚就绪的网卡都能自己拿到地址；
 `rc-service linuxpe-net status` 查状态，`dmesg | grep linuxpe-net` 看每次起停。
 
-开机后自动打印 CPU、内存、平台、磁盘、IP、网关、时区，任何时候敲 `sysinfo` 可重新打印。
+开机后自动打印 CPU、内存、平台、磁盘、IP、网关、时区；**带电池的设备**（笔记本、平板）还会多一行
+`Battery 87% discharging`（多块电池用逗号连起来，没有电池就整行不打印），任何时候敲 `sysinfo` 可重新打印。
 若打印时 DHCP 还没拿到地址，会留一个后台监视（最多 30 分钟）：地址一出现或发生变化，就把新的网络信息补打到当前终端，不用再手动敲 `sysinfo`。
 
 ## 关于中文
 
-分两处，结论不同，别混淆：
+分三处，结论不同，别混淆：
 
 | 场景 | 中文支持 | 原因 |
 |---|---|---|
+| 图形桌面（X / XFCE） | **完整，界面默认中文** | 装了 Noto Sans CJK + 各组件的 `-lang` 翻译，X 会话里 `LANG=zh_CN.UTF-8`（见下） |
 | SSH / 串口终端 | **完整**，任意汉字、文件名、文档 | 终端由客户端渲染，服务器只输出 UTF-8 字节，`LANG=zh_CN.UTF-8` 已设置 |
 | 本机控制台 tty1 | **不支持，故意保持英文** | Linux 内核控制台最多 **512 个字形**（实测 65536 字形被内核以 `EINVAL` 拒绝），装不下中文 |
 
-所以本机屏幕上的菜单、提示、`sysinfo` 全部是英文——这是刻意的选择，避免出现"看起来支持、实际缺字变方框"的半吊子状态。
-GRUB 也保持英文（同理，要显示中文得内嵌很大的 unicode 字体）。
+所以**控制台**上的菜单、提示、`sysinfo` 全部是英文——这是刻意的选择，避免出现"看起来支持、实际缺字变方框"的半吊子状态。
+GRUB 也保持英文（同理，要显示中文得内嵌很大的 unicode 字体）。**图形界面是例外**：X 用 TrueType 字体渲染，
+没有字形数量限制，所以 `GUI=1` 的镜像默认就是中文界面。
 
 `tools/mk-psf2.py` 保留了把 Unifont 转成控制台字体的能力（含 512 字形裁剪），想自己试 `setfont` 可以用，
 但它只能覆盖约 400 个常用字，不是真正的中文支持，默认不启用。
+
+### 图形界面的中文是怎么来的
+
+Alpine 默认什么都是英文，中文要三样东西同时到位，缺一样就退回英文或方框：
+
+| 要素 | 做法 | 缺了会怎样 |
+|---|---|---|
+| 字形 | `font-noto-cjk`，只留 `NotoSansCJK-Regular.ttc`（19.5 M，含 Sans 与 Mono 两个字面） | 菜单、标题、对话框全是方框 |
+| 翻译 | 每个组件的 `-lang` 子包（`xfce4-panel-lang`、`thunar-lang`…） | 有字但全是英文原文 |
+| 语言环境 | `LANG=LC_ALL=zh_CN.UTF-8`，在起 X 之前导出 | `.mo` 在，但没人去选它，界面仍英文 |
+
+具体落点（`scripts/configure-rootfs.sh` 与 `config/packages-gui*.txt`）：
+
+- **字体**放公共清单 `packages-gui.txt`。选 Noto（思源黑体）而不是 `font-wqy-zenhei`：
+  正黑是 2007 年的设计，小字号笔画偏方偏窄；Noto 这套包里的 TTC 还带**等宽面**，
+  终端里汉字才能正好占 2 个字符格。
+  包里 4 个 ttc（Sans/Serif × Regular/Bold，合计 89 M），构建时只留 Regular 那一个，
+  Bold 交给 GTK 合成。许可文件随字体放在 `/usr/share/fonts/noto/OFL-Noto-CJK.txt`。
+- **字体族名**：`config/fonts/local.conf` 把 `monospace` / `sans-serif` 两个通用族名指向
+  Noto。终端（`xfce4-terminal` 默认字体是 `Monospace 12`）走的是 fontconfig 族名而不是
+  xfconf 设置，不指过去就会用 DejaVu Sans Mono——它的步进是 0.602 em，汉字 1 em 落在
+  2 格里要空出半格，中文文件名看着被"拉松"。
+- **翻译**放 `packages-gui-xfce.txt`，与上面的组件一一对应。`-lang` 子包带的是全部语言
+  （`gtk+3.0-lang` 单个就 10 M），构建时把 `/usr/share/locale` 裁到只剩 `zh_*`，整套翻译 2.2 M。
+- **LANG/TZ** 写进 `/usr/local/bin/linuxpe-gui`：tty1 直连的图形会话不经过 login，
+  `/etc/profile.d/` 那套对它无效。时区也在这里补，否则面板时钟显示 UTC（差 8 小时）。
+- **字体缓存**（`fc-cache`）在构建时生成并打进 initrd，进桌面不用现场重扫。
+
+界面字体是 `Noto Sans CJK SC 10`（标题栏 `Bold 10`，等宽 `Noto Sans Mono CJK SC`），
+写在 `config/xfce/xsettings.xml` 与 `xfwm4.xml` 里——不是"DejaVu + 汉字回退"，
+中英混排的行高才不会忽大忽小（拉丁部分同样来自 Source Sans）。
+
+代价：解包后约 22 M（字体 19.5 M + 翻译 2.2 M），zstd -19 压完在 initrd 里约 12 M。
+
+不含输入法：这套东西只负责"显示"中文，打字仍是英文。要输入中文得再加 `fcitx5` +
+`fcitx5-chinese-addons`（约 30 M，还要配 GTK 的输入法模块），需要时再叠。
 
 
 ---
@@ -184,12 +223,19 @@ webkit2gtk，体积从约 63 MB 涨到 365 MB。
 
 | 项 | 内容 |
 |---|---|
-| 面板 | 只保留一条顶栏（应用菜单 / 窗口列表 / 托盘 / 时钟），没有底部 dock；也没有 actions 插件，所以右侧不会出现用户名 |
+| 面板 | 只保留一条顶栏（应用菜单 / 窗口列表 / 托盘 / 时钟），没有底部 dock；也没有 actions 插件，所以右侧不会出现用户名。窗口列表不画"抓手"（`show-handle=false`），否则开始菜单右边会多一个很小的竖条 |
+| 时钟 | 显式写 `digital-time-font = Sans 11`。不写的话插件用内建默认值，数字只有 8 px 高，比左边「所有应用程序」的汉字（14 px）小一圈。数字字面只有汉字高度的 0.71，想视觉等高得 14pt |
+| 电池 | 面板最右端挂 `power-manager-plugin`，但**只在真带电池的设备上挂**：`.xinitrc` 起会话前查 `/sys/class/power_supply/*/type`，没有 Battery 就把这个插件从 `plugin-ids` 里去掉（否则 xfce4-power-manager 会画一个"带闪电的电池"空状态，看着像一直在充电） |
 | 工作区 | `workspace_count=1`，顶栏不再有 4 个工作区切换器 |
 | 外观 | GTK `Adwaita` + `ApplicationPreferDarkTheme`（镜像里没有 Adwaita-dark 主题目录）+ `Adwaita` 图标主题，桌面深色纯色底 |
 | 桌面底 | 在 `startxfce4` 之前就把 `/backdrop` 属性写好，xfdesktop 一起来就是深色，不会先闪一下默认壁纸 |
-| 菜单 | `Exec` 指向的程序不存在的 `.desktop` 在构建时删掉，菜单里不会有点不开的项 |
+| 菜单 | `Exec` 指向的程序不存在的 `.desktop` 在构建时删掉；另外单独删掉 exo 自带的 `xfce4-mail-reader.desktop` / `xfce4-web-browser.desktop`——这两个是 `exo-open` 的存根，程序存在但镜像里没有浏览器和邮件客户端，留着就是点不开的菜单项 |
+| 终端 | shell 固定 `bash`（会话里 `SHELL=/bin/bash`，不然继承 init 的 `/bin/sh`）；字体 `Monospace 10`——通用族名经 fontconfig 别名落到 Noto Sans Mono CJK SC，与界面同族、同字号，用等宽面保证 `ls -l` 的列对齐 |
 | 分辨率 | GRUB `gfxmode=auto` + `gfxpayload=keep` 选最高模式，进 X 后再 `xrandr --auto` 兜底 |
+| 语言 | 界面中文（`font-noto-cjk` 的 Sans/Mono 面 + `-lang` 翻译 + `LANG=zh_CN.UTF-8`），时区 `Asia/Shanghai`；详见开头「关于中文」 |
+
+桌面内建体积（x86_64，`GUI=1 DESKTOP=xfce`）：rootfs 解包 477 M、initrd 199 M、ISO 233 M。
+其中中文相关的字体 + 翻译约 22 M（解包后），压进 initrd 约 12 M。
 
 ```bash
 sudo -E GUI=1 DESKTOP=xfce ./scripts/01-build-rootfs.sh x86_64
@@ -221,6 +267,7 @@ git push origin main
 | x86_64 | ISO 光驱（OVMF + El Torito） | 同上，全部通过 |
 | aarch64 | AAVMF → GRUB → 内核 → init | 自动登录、SSH 通、`eth0` 拿到 IP、`ttyAMA0` 控制台正常 |
 | loongarch64 | QEMU `-kernel` 直载 | 启动到登录界面、`sshd` 启动；QEMU 的 loongarch virt 缺 ACPI 表，PCI 枚举不了，模拟环境测不到网卡，真机不受影响 |
+| x86_64 GUI（`GUI=1 DESKTOP=xfce`） | ISO 光驱（OVMF + El Torito） | 自动进桌面，面板 / 应用菜单（运行程序、终端模拟器、文件管理器、设置、系统、附件、注销）/ Thunar 菜单与文件类型 / 终端汉字**全部中文**，无方框；面板时钟为北京时间 |
 
 ## 五、Hyper-V
 

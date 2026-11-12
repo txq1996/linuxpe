@@ -146,3 +146,103 @@ busybox 的 `getty` 没有 autologin 选项，用 util-linux 的 `agetty --autol
 
 `tools/mk-psf2.py` 实现了这两点，可作参考。
 
+## 12. 图形界面是英文或方框（三件事缺一不可）
+
+**现象**：`GUI=1` 的镜像进了桌面，菜单还是英文；或者程序中文名的位置是一个个方框。
+
+**按顺序查，三个条件互相独立**：
+
+```bash
+# 1) 会话里到底有没有 LANG —— 没有的话 .mo 再全也不会被选中
+cat /proc/$(pgrep -n xfce4-panel)/environ | tr '\0' '\n' | grep -E '^(LANG|LC_ALL)='
+
+# 2) 翻译在不在（Alpine 拆成 -lang 子包，不装主包也不会带）
+ls /usr/share/locale/zh_CN/LC_MESSAGES/ | head      # 应能看到 xfce4-panel.mo 之类
+LANG=zh_CN.UTF-8 xfconf-query --help | head -3      # 出中文说明 gettext 链路是通的
+
+# 3) 有没有含汉字的字体（有 .mo 但没字形 = 方框）
+fc-list :lang=zh
+fc-match 'Sans:lang=zh-cn'
+```
+
+**最常见的两个坑**：
+
+- **LANG 没传进 X**。tty1 的图形会话由 `/usr/local/bin/linuxpe-gui` 直接 exec
+  `startx`，不经过 login，所以 `/etc/profile.d/*.sh` 不会被执行——LANG、TZ 必须在
+  那个脚本里显式 `export`。同理，`TZ` 缺了会让面板时钟显示 UTC。
+- **只装了字体没装 `-lang`**（或反过来）。两者都不可替代：字体决定"能不能画出字"，
+  翻译决定"画出来的是中文还是英文原文"。
+
+**关于 musl**：Alpine 没有 glibc 那套 locale 数据库，也不需要 `locale-gen` 或
+`/usr/lib/locale/locale-archive`。musl 的 gettext 直接解析 `LANG`，把
+`zh_CN.UTF-8` 拆成 `zh_CN` 再去找目录，所以 `LANG=zh_CN.UTF-8` 在 Alpine 上是有效的；
+`locale -a` 命令不存在是正常的，不代表不支持。
+
+## 13. 终端里中文间距被拉松（字没缺，就是字距大）
+
+**现象**：界面中文正常，但终端里 `ls` 出的中文文件名一个字一个字隔得很开，像加了字距。
+
+**根因**：终端是字符格排版，格子宽度取自"主字体"的步进。`font-noto-cjk` 之外的
+中文字体大多是 1 em 宽的汉字，而 DejaVu Sans Mono 的步进是 **0.602 em**，
+汉字占 2 格 = 1.204 em，多出 0.204 em 就成了空隙。这不是 bug，是两款字体步进不匹配。
+
+**判断**：
+
+```bash
+fc-match monospace          # 终端实际用的字体
+fc-match 'monospace:lang=zh-cn'
+# 量步进（em=1000 时）：拉丁 A 和汉字「文」的比值应为 2.00 才严丝合缝
+```
+
+**修法**：用带等宽面的中文字体（`Noto Sans Mono CJK SC`，拉丁 0.5 em、汉字 1 em），
+并在 `/etc/fonts/local.conf` 里把 `monospace` 族 prefer 到它——注意
+`xfce4-terminal` 的默认字体是 `Monospace 12`，走 fontconfig 通用族名，
+**改 xfconf 里的 `MonospaceFontName` 对它无效**。
+
+反例（试过）：Google Fonts 的 Noto Sans SC 单文件只有比例面，界面很好看，
+但终端中文必然被拉松——除非另配一个 0.5 em 步进的等宽拉丁字体。
+
+## 14. 图形桌面里的终端起的是 sh，不是 bash
+
+**现象**：tty1 进桌面后打开终端，`echo $0` 是 `sh`、`$SHELL` 是 `/bin/sh`；
+同一个镜像 SSH 进来却是 bash。`/etc/passwd` 里 root 明明写着 `/bin/bash`。
+
+**根因**：图形会话由 `/usr/local/bin/linuxpe-gui` 直接 exec `startx`，不经过 login，
+`SHELL` 继承的是 init 传下来的 `/bin/sh`（busybox）。`xfce4-terminal` 起 shell 时
+优先看 `$SHELL`，**不读 `/etc/passwd`**，于是 passwd 里那行形同虚设。
+
+**判断**：
+
+```bash
+tr '\0' '\n' < /proc/$(pgrep -n xfce4-panel)/environ | grep SHELL
+# 输出 SHELL=/bin/sh 就中招了；应该是 /bin/bash
+```
+
+**修法**：`linuxpe-gui` 里在 `exec startx` 之前 `export SHELL=/bin/bash`。
+别指望 `/etc/profile.d/*.sh`——那条链路只对 login shell 生效。
+
+
+## 15. xfconf 改了面板设置，界面没反应
+
+**现象**：`xfconf-query -c xfce4-panel -p /plugins/plugin-5/digital-time-font -s "Sans 20"`
+返回成功、`-lv` 也读得到新值，但屏幕上的时钟一点没变，于是以为这些属性是"死"的。
+（我在这上面误判过一次：其实属性完全有效，是面板没重排。）
+
+**根因**：面板把插件属性读进内存后只在收到通知时重排。用 `xfce4-panel -r` 想重启，
+在 Alpine 上会走 D-Bus 报 `org.xfce.Panel was not provided by any .service files`，
+看着像执行了其实什么都没发生。
+
+**判断**：改完属性后截图比墨迹尺寸，没变就是没生效；或看
+`/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml` 的 mtime
+（xfconfd 落盘要等几十秒，内存里的值才是实时的）。
+
+**修法**：改配置 → **下次启动**生效（构建时写进 xml 就够了，这是推荐路径）。
+要在运行中的会话里立刻生效，得杀掉面板再用会话自己的环境重启：
+
+```bash
+P=$(pgrep -o -f 'xfce4-panel$')
+# 从 /proc/$P/environ 抄 DISPLAY / DBUS_SESSION_BUS_ADDRESS 等，否则新进程连不上会话总线
+```
+
+实测 `digital-time-font` 从 `Sans 11` 改到 `Sans 14`，时钟墨迹立刻从 111×11 变成 139×14。
+

@@ -83,6 +83,32 @@ Kernel 6.18.62-0-lts on loongarch64 (/dev/ttyS0)
 控制台刻意不做中文：内核 512 字形上限，实测 65536 字形被 `EINVAL` 拒绝，硬做只能覆盖常用字，
 反而造成"部分字变方框"的误导。详见 `docs/troubleshooting.md` 第 11 条。
 
+## 图形界面的中文（GUI=1 DESKTOP=xfce，x86_64）
+
+被测物：`dist/linuxpe-3.24.4-x86_64-noto.iso`（GUI=1 DESKTOP=xfce，OVMF + El Torito，1280×800）。
+验证时间：2026-11-12，WSL2 Ubuntu 26.04 + QEMU。
+
+| 项 | 验证方式 | 结果 |
+|---|---|---|
+| 字体 | `fc-list :lang=zh` | `NotoSansCJK-Regular.ttc`：Noto Sans CJK SC / TC / JP / KR / HK + **Noto Sans Mono CJK SC** 等 10 个字面（Bold/Serif 的 ttc 已裁掉） |
+| 字体族名 | `fc-match 'sans:lang=zh-cn'` / `'monospace:lang=zh-cn'` | 分别命中 `Noto Sans CJK SC` / `Noto Sans Mono CJK SC`（后者靠 `/etc/fonts/local.conf` 的别名） |
+| 等宽对齐 | 终端里输出中文文件名，逐字看列 | `中文文件名测试.txt` / `文件夹A` / `文档B` 汉字各占 2 格，字符间距正常（换成 0.602 em 的 DejaVu Mono 时会被拉松半格） |
+| gettext 链路 | chroot 里 `LANG=zh_CN.UTF-8 xfconf-query --help` | 输出「用法：/ 帮助选项：/ 应用程序选项：」；不设 LANG 时输出英文 |
+| 面板 | `screendump` 截图 | 左上角「所有应用程序」，时钟 `2026 11 12 13:59`（北京时间，非 UTC） |
+| 应用菜单 | 点开面板菜单截图 | 运行程序… / 终端模拟器 / 文件管理器 / 设置 / 系统 / 附件 / 关于 Xfce / 注销，全部中文 |
+| Thunar | 截图 | 菜单「文件(F) 编辑(E) 视图(V) 转到(G) 书签(B) 帮助(H)」、状态栏「51 个文件夹 \| 可用空间：1.0 GiB」 |
+| 终端 | 截图 | 标题「中文显示测试」，菜单「文件(F) 编辑(E) 视图(V) 终端(T) 标签(A) 帮助(H)」，正文中文与 `ls` 输出对齐正常 |
+| 缺字检查 | 逐张截图目视 | 无方框、无空白、无乱码 |
+| 终端 shell | 从面板菜单点「终端模拟器」，`ps -eo args` | 起的是 `bash`（会话 `SHELL=/bin/bash`）；改动前是 busybox `sh` |
+| 终端字体 | `terminalrc` = `Monospace 10` + 截图 | 落到 Noto Sans Mono CJK SC 10，与界面同族同字号；`ls -l` 列对齐 |
+| 菜单精简 | 点开应用菜单 | 只剩 运行程序…/终端模拟器/文件管理器/设置/系统/附件/关于 Xfce/注销，邮件阅读器与网络浏览器已去掉 |
+| 电池（无电池） | QEMU（无 ACPI 电池）截图 + `xfconf-query` | 面板 `plugin-ids` 只有 1–5，右侧不出现电池图标 |
+| 电池（有电池） | 用假 `/sys/class/power_supply` 跑 `sysinfo` | `Battery 87% discharging, 100% full`（两块电池逗号连接）；没有电池时整行不打印 |
+| 时钟字号 | 从 ISO 启动后量截图墨迹（`PIL` 取包围盒） | `digital-time-font = Sans 11`：时钟 111×11 px；同屏菜单汉字 10pt 是 86×14 px。不写这个键时是 84×8 px（明显小一圈）。改成 14pt 实测 139×14，与菜单等高 |
+| 体积 | `du` | 字体 19.5 M + 翻译 2.2 M（解包），zstd -19 后 12 M；initrd 201 M / ISO 235 M（含 nano/btop/ncdu/ripgrep） |
+
+翻译裁剪后 `/usr/share/locale` 只剩 `zh_CN`（824 K）、`zh_TW`（812 K）、`zh_HK`（580 K）。
+
 ## 未覆盖
 
 
@@ -93,6 +119,7 @@ Kernel 6.18.62-0-lts on loongarch64 (/dev/ttyS0)
 | 真机鲲鹏/飞腾 | 无硬件 | aarch64 用户空间已完整验证，固件段需上机 |
 | Secure Boot | 无签名密钥 | 必须关闭 Secure Boot |
 | PXE / Legacy BIOS | 阶段五内容 | 未实现 |
+| 带电池的真机（笔记本）上的面板电池图标 | 无硬件，QEMU 不提供 ACPI 电池 | 逻辑两端都验过：无电池时不挂插件、`sysinfo` 电池行用假 sysfs 验过；图标在真机上的具体样子需上机看一眼 |
 
 ## 复现测试的命令
 

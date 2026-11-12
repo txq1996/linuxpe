@@ -84,6 +84,21 @@ if [ "$GUI" = 1 ]; then
 export HOME=/root
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
+# 这里没有经过 login，/etc/profile.d/00-lang.sh 不会被执行，所以语言要在
+# 起 X 之前显式设好：X 下的所有程序都是从这里继承环境变量的。
+# 不设的话界面全是英文（.mo 在，只是没有 LANG 去选它）。
+export LANG=zh_CN.UTF-8
+export LC_ALL=zh_CN.UTF-8
+export LC_CTYPE=zh_CN.UTF-8
+
+# 时区同理：/etc/profile.d/tz.sh 只有 login shell 读得到，X 会话不读，
+# 不设的话面板时钟显示 UTC（比北京时间慢 8 小时）。
+[ -r /etc/timezone ] && TZ=$(cat /etc/timezone) && export TZ
+
+# 这里没有 login，SHELL 继承自 init（/bin/sh），终端模拟器会照着它起 shell，
+# 于是 tty1 里的终端跑的是 busybox ash 而不是 bash。
+export SHELL=/bin/bash
+
 # GRUB 菜单选 Command Line 时，tty1 直接给登录 shell，不起 X
 case " $(cat /proc/cmdline 2>/dev/null) " in
     *linuxpe.mode=console*)
@@ -137,6 +152,26 @@ if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-launch >/dev/null 2>&1;
 fi
 /usr/local/bin/linuxpe-backdrop --early
 
+# 面板上的电池插件只在真带电池的设备上挂：没有电池时 xfce4-power-manager 会画
+# 一个"带闪电的电池"（空状态），看着像一直在充电，比不显示更糟。
+# 面板自己的配置里带有 plugin-6，这里按硬件把 6 从 plugin-ids 里去掉。
+ids="1 2 3 4 5"
+for d in /sys/class/power_supply/*; do
+    [ -r "$d/type" ] && [ "$(cat "$d/type" 2>/dev/null)" = "Battery" ] && { ids="1 2 3 4 5 6"; break; }
+done
+set --
+for id in $ids; do set -- "$@" -t int -s "$id"; done
+# xfconfd 是 D-Bus 激活的，刚起会话总线时可能还没就绪（写失败是静默的），
+# 所以写完回读对一遍，不对就重试几次。
+i=0
+while [ "$i" -lt 10 ]; do
+    xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids "$@" >/dev/null 2>&1
+    got=$(xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids 2>/dev/null | tr '\n' ' ')
+    [ "${got% }" = "$ids" ] && break
+    i=$((i + 1))
+    sleep 1
+done
+
 exec startxfce4
 EOF
             # xfce4-session 需要 dbus 会话总线；startxfce4 会用 dbus-launch
@@ -154,12 +189,68 @@ EOF
             cp "$REPO/config/xfce/linuxpe-backdrop.sh" "$R/usr/local/bin/linuxpe-backdrop"
             chmod 755 "$R/usr/local/bin/linuxpe-backdrop"
             cp "$REPO/config/xfce/linuxpe-backdrop.desktop" "$R/root/.config/autostart/"
+
+            # 终端字体跟随系统：用通用族名 Monospace + 与界面相同的字号 10。
+            # 族名经 /etc/fonts/local.conf 的别名落到 Noto Sans Mono CJK SC，
+            # 和界面同一套设计、同一字号。这里必须用等宽面：界面那个比例字体
+            # 放进终端会把 ls -l / df 的列排歪（实测过）。
+            mkdir -p "$R/root/.config/xfce4/xfce4-terminal"
+            cat > "$R/root/.config/xfce4/xfce4-terminal/terminalrc" <<'EOF'
+[Configuration]
+FontName=Monospace 10
+EOF
             ;;
         *)
             die "未知桌面 DESKTOP=$DESKTOP"
             ;;
     esac
     chmod 755 "$R/root/.xinitrc"
+
+    # --- 中文：字体裁剪与族名兜底 -----------------------------------------
+    # font-noto-cjk 装了 4 个 ttc（Sans/Serif × Regular/Bold，合计 89M），
+    # 只用得上 Regular 那一个：界面取里面的 Sans 面，终端取 Mono 面，
+    # Bold 交给 GTK 合成（中文界面很少用粗体，省 19M 值）。
+    NOTODIR="$R/usr/share/fonts/noto"
+    if [ -d "$NOTODIR" ]; then
+        find "$NOTODIR" -maxdepth 1 -type f -name '*.ttc' \
+            ! -name 'NotoSansCJK-Regular.ttc' -delete 2>/dev/null || true
+        cp "$REPO/config/fonts/OFL-Noto-CJK.txt" "$NOTODIR/" 2>/dev/null || true
+        ok "  字体保留: $(ls "$NOTODIR" 2>/dev/null | tr '\n' ' ')"
+    else
+        warn "没有 /usr/share/fonts/noto（font-noto-cjk 没装上？界面会是方框）"
+    fi
+
+    # 通用族名（monospace / sans-serif）指向中文字体，终端才会用 Mono 面
+    mkdir -p "$R/etc/fonts"
+    cp "$REPO/config/fonts/local.conf" "$R/etc/fonts/local.conf"
+
+    # --- 中文：翻译裁剪 ---------------------------------------------------
+    # -lang 子包带的是全部语言（gtk+3.0-lang 单个就 10M），全留会让 initrd
+    # 白胖二十多兆。程序里的原文都是英文，删掉非中文目录不会导致任何东西
+    # 显示不出来，只是回到英文而已。
+    if [ -d "$R/usr/share/locale" ]; then
+        find "$R/usr/share/locale" -mindepth 1 -maxdepth 1 -type d \
+            ! -name 'zh_CN' ! -name 'zh_TW' ! -name 'zh_HK' ! -name 'zh_SG' \
+            -exec rm -rf {} + 2>/dev/null || true
+        ok "  翻译目录保留: $(ls "$R/usr/share/locale" 2>/dev/null | tr '\n' ' ')"
+    fi
+
+    # 字体缓存打进镜像：不建的话第一次开图形界面要现场扫一遍字体库，
+    # 桌面出来会慢一两秒（虽然也就一两秒，但没必要）。
+    [ -x "$R/usr/bin/fc-cache" ] && chroot "$R" fc-cache -f >/dev/null 2>&1 || true
+
+    # 打印实际生效的字体（界面 / 等宽各一条），构建日志里就能看出对不对
+    if [ -x "$R/usr/bin/fc-match" ]; then
+        CJK=$(chroot "$R" fc-match -f '%{family}' 'sans:lang=zh-cn' 2>/dev/null || true)
+        MONO=$(chroot "$R" fc-match -f '%{family}' 'monospace:lang=zh-cn' 2>/dev/null || true)
+        ok "  界面字体: ${CJK:-（无！界面会是方框）}   等宽字体: ${MONO:-（无！）}"
+    fi
+
+    # exo 自带两个 launcher 存根（Exec=exo-open --launch WebBrowser/MailReader）。
+    # 镜像里没有浏览器，也没有邮件客户端，留着就是两个点不开的菜单项；
+    # 下面"Exec 不存在就删"的规则删不掉它们——exo-open 本身是存在的。
+    rm -f "$R/usr/share/applications/xfce4-mail-reader.desktop" \
+          "$R/usr/share/applications/xfce4-web-browser.desktop"
 
     # 精简菜单：Exec 指向的程序不存在的 .desktop 直接删掉，
     # 免得菜单/设置里出现点了没反应的条目

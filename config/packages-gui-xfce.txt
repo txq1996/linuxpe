@@ -19,3 +19,27 @@ xfwm4
 
 # startxfce4 需要 dbus-launch 建会话总线
 dbus-x11
+
+# 中文翻译（Alpine 把 gettext 目录拆成 -lang 子包，不装就全是英文）。
+# 与上面一一对应，加/删组件时这两份清单要一起改。
+# 这三个不是 XFCE 自己的：GTK 自带的文件对话框/按钮、GLib 的提示、
+# Thunar 里"文件夹""PNG 图像"这类文件类型描述。
+gtk+3.0-lang
+glib-lang
+shared-mime-info-lang
+
+exo-lang
+garcon-lang
+libxfce4ui-lang
+libxfce4util-lang
+libxfce4windowing-lang
+thunar-lang
+xfce4-appfinder-lang
+xfce4-panel-lang
+xfce4-power-manager-lang
+xfce4-session-lang
+xfce4-settings-lang
+xfce4-terminal-lang
+xfconf-lang
+xfdesktop-lang
+xfwm4-lang

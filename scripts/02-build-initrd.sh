@@ -28,8 +28,13 @@ mep "复制 rootfs 到临时树"
 cp -a "$R/." "$T/" 2>/dev/null || true
 # /boot 里是内核和 Alpine 自带 initramfs，已经在独立文件里了，不重复塞进内存
 rm -rf "$T/boot" "$T/proc" "$T/sys" "$T/dev" "$T/run" "$T/tmp"/* \
-       "$T/var/cache" "$T/var/tmp"/* \
+       "$T/var/tmp"/* \
        "$T/usr/lib/grub" "$T/usr/share/grub" 2>/dev/null || true
+# /var/cache 下只有 fontconfig 的字体缓存值得留：留着进桌面不用现场重扫字体；
+# apk 缓存、帮助索引之类全部丢掉。
+if [ -d "$T/var/cache" ]; then
+    find "$T/var/cache" -mindepth 1 -maxdepth 1 ! -name fontconfig -exec rm -rf {} + 2>/dev/null || true
+fi
 
 mkdir -p "$T"/{proc,sys,dev,run,tmp,var/log}
 chmod 1777 "$T/tmp"

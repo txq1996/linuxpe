@@ -47,6 +47,26 @@ product=$(cat /sys/class/dmi/id/product_name 2>/dev/null)
 platform=$(echo "$vendor $product" | sed 's/^ *//;s/  */ /g')
 
 BAR="--------------------------------------------------------------------------"
+
+# --- 电池 ------------------------------------------------------------------
+# 笔记本/平板才有；台式机和绝大多数虚拟机没有 /sys/class/power_supply/*/type=Battery，
+# 这时整行不打，不留空行。多电池（外置+内置）用逗号连起来。
+# LINUXPE_POWER_DIR 只是为了让这条逻辑能在没有电池的机器上测。
+battery_info() {
+    _out=""
+    for _d in "${LINUXPE_POWER_DIR:-/sys/class/power_supply}"/*; do
+        [ -r "$_d/type" ] || continue
+        [ "$(cat "$_d/type" 2>/dev/null)" = "Battery" ] || continue
+        _cap=$(cat "$_d/capacity" 2>/dev/null)
+        [ -n "$_cap" ] || continue
+        _st=$(cat "$_d/status" 2>/dev/null | tr 'A-Z' 'a-z')
+        _item="${_cap}%${_st:+ $_st}"
+        _out="${_out:+$_out, }$_item"
+    done
+    [ -n "$_out" ] && printf '%s' "$_out"
+    return 0
+}
+
 echo
 echo "$BAR"
 printf ' Host      %s\n' "$(hostname)"
@@ -55,6 +75,8 @@ printf ' Kernel    %s\n' "$(uname -r)"
 printf ' Platform  %s\n' "$platform"
 printf ' CPU       %s  (%s cores)\n' "$cpu_model" "$cores"
 printf ' Memory    %s / %s    swap %s    root %s\n' "$mem_used" "$mem_total" "$swap_total" "$rootfs"
+battery=$(battery_info)
+[ -n "$battery" ] && printf ' Battery   %s\n' "$battery"
 printf ' Uptime    %s\n' "$up"
 echo "$BAR"
 

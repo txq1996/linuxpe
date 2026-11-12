@@ -20,6 +20,7 @@
         <value type="int" value="3"/>
         <value type="int" value="4"/>
         <value type="int" value="5"/>
+        <value type="int" value="6"/>
       </property>
     </property>
   </property>
@@ -27,6 +28,10 @@
     <property name="plugin-1" type="string" value="applicationsmenu"/>
     <property name="plugin-2" type="string" value="tasklist">
       <property name="grouping" type="uint" value="1"/>
+      <!-- 不显示"抓手"：这个插件的 show-handle 默认是 true，空任务栏时会在
+           开始菜单右边画一个很小的竖条抓取柄，看着像个多余的小按钮。
+           面板已经 position-locked，抓手没有用处。 -->
+      <property name="show-handle" type="bool" value="false"/>
     </property>
     <property name="plugin-3" type="string" value="separator">
       <property name="expand" type="bool" value="true"/>
@@ -36,7 +41,25 @@
       <property name="square-icons" type="bool" value="true"/>
     </property>
     <property name="plugin-5" type="string" value="clock">
+      <!-- digital-format 是 4.10 的老键名，4.16+ 会把它迁移成 digital-time-format，
+           这里两个都写，免得将来清理老键时格式丢回默认的 %H:%M。 -->
       <property name="digital-format" type="string" value="%F %H:%M"/>
+      <property name="digital-time-format" type="string" value="%F %H:%M"/>
+      <!-- 3 = 时间在日期旁边（这一行只有时间，所以就是单行显示） -->
+      <property name="digital-layout" type="uint" value="3"/>
+      <!-- 时钟字体必须显式给：不写的话插件用内建的 8pt 默认值，
+           比面板其余文字（Gtk/FontName = Noto Sans CJK SC 10）明显小一圈。
+           Sans 走 /etc/fonts/local.conf 的别名落到 Noto Sans CJK SC，
+           拉丁部分和界面同一套设计。11pt 下数字墨迹 11px，菜单汉字 10pt 是 14px；
+           想视觉等高改成 14。 -->
+      <property name="digital-time-font" type="string" value="Sans 11"/>
+    </property>
+    <!-- 电池/电源：只在带电池的设备上显示（.xinitrc 里按 /sys/class/power_supply
+         有没有 Battery 决定要不要把 6 留在 plugin-ids 里）。
+         show-panel-label: 0 不显示 1 百分比 2 剩余时间 3 两者 -->
+    <property name="plugin-6" type="string" value="power-manager-plugin">
+      <property name="show-panel-label" type="uint" value="1"/>
+      <property name="show-tooltip" type="bool" value="true"/>
     </property>
   </property>
 </channel>

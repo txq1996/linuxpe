@@ -6,8 +6,12 @@
     <property name="IconThemeName" type="string" value="Adwaita"/>
   </property>
   <property name="Gtk" type="empty">
-    <property name="FontName" type="string" value="Sans 10"/>
-    <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 10"/>
+    <!-- 界面字体用中文字体本身（Noto Sans CJK SC），不是"DejaVu + 汉字回退"：
+         后者行高按 DejaVu 算，中英混排时汉字的字面偏挤、行距忽大忽小。
+         这颗字体的拉丁部分来自 Source Sans，和汉字同一套设计语言。
+         等宽那边必须是 Mono 面，汉字才正好 2 个字符格（见 /etc/fonts/local.conf）。 -->
+    <property name="FontName" type="string" value="Noto Sans CJK SC 10"/>
+    <property name="MonospaceFontName" type="string" value="Noto Sans Mono CJK SC 10"/>
     <!-- 镜像里没有单独的 Adwaita-dark 主题目录，靠这个开关让 GTK 用深色变体 -->
     <property name="ApplicationPreferDarkTheme" type="bool" value="true"/>
   </property>
