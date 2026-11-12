@@ -15,7 +15,7 @@ need_root
 WHAT=${1:-all}
 mkdir -p "$DIST"
 
-# El Torito 用 platform id 区分架构：x64=0xEF，ARM=0xAA
+# El Torito 以 platform id 区分架构：x86_64 = 0xEF，aarch64 = 0xAA，loongarch64 复用 0xEF
 platform_for() {
     case "$1" in
         aarch64) echo 0xaa ;;

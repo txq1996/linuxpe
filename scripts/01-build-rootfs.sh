@@ -10,7 +10,8 @@ R="$WORK/build/$ARCH"
 mkdir -p "$WORK/dl" "$WORK/repo/$ARCH" "$R"
 
 TARBALL="$WORK/dl/alpine-minirootfs-$ALPINE_VER-$ARCH.tar.gz"
-if [ ! -f "$TARBALL" ]; then
+# 用 -s 而非 -f：上次中断留下的空文件不该被当作有效缓存
+if [ ! -s "$TARBALL" ]; then
     mep "下载 $ARCH minirootfs"
     curl -sL --max-time 180 -o "$TARBALL" \
         "$MIRROR/$ALPINE_BRANCH/releases/$ARCH/alpine-minirootfs-$ALPINE_VER-$ARCH.tar.gz" \
@@ -24,7 +25,8 @@ mep "解包到 $R"
 rm -rf "$R"; mkdir -p "$R"
 tar -xzf "$TARBALL" -C "$R"
 cp /etc/resolv.conf "$R/etc/resolv.conf"
-printf '%s\n%s\n' "$MIRROR/$ALPINE_BRANCH/main" "$MIRROR/$ALPINE_BRANCH/community" \
+# 镜像内的 apk 源（APK_MIRROR，默认腾讯云），与构建期下载源 MIRROR 相互独立
+printf '%s\n%s\n' "$APK_MIRROR/$ALPINE_BRANCH/main" "$APK_MIRROR/$ALPINE_BRANCH/community" \
     > "$R/etc/apk/repositories"
 
 mep "更新索引"
@@ -80,9 +82,7 @@ rm -rf "$R/tmp/repo" "$R/tmp/repo-noscripts" "$R/var/cache/apk"/*
 # 按 packages.txt 的显式清单重写成普通名字。
 : > "$R/etc/apk/world"
 for p in $(printf '%s\n' $PKGS | sort -u); do
-    printf '%s
-
-' "$p" >> "$R/etc/apk/world"
+    printf '%s\n\n' "$p" >> "$R/etc/apk/world"
 done
 
 mep "系统配置"

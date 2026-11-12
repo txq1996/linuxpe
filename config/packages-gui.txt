@@ -9,19 +9,22 @@ eudev
 xinit
 xauth
 xrandr
+# xset：会话启动时关闭 X 内建的屏保与 DPMS（见 .xinitrc），
+# 维护盘不允许自动黑屏或关屏
+xset
 
 # 字体（Xft 至少要有一套 TTF）
 font-dejavu
 font-misc-misc
 
 # 中文字体。界面是中文的，DejaVu 一个汉字都没有，缺了这套菜单/标题/对话框
-# 全是方框。选 font-noto-cjk 而不是 font-wqy-zenhei 的理由：
-#   - 正黑是 2007 年的设计，小字号笔画偏方偏窄
-#   - 这个包的 TTC 同时有「黑体」和「等宽黑体」两个字面，终端里汉字才能正好
-#     占 2 个字符格（等宽面的拉丁是 0.5em，汉字 1em）；用别的中文字体配
-#     DejaVu Mono，汉字会被拉松半格
-# 包本身 72M（Sans/Serif × Regular/Bold 共 4 个 ttc），configure-rootfs.sh 里
-# 只留 NotoSansCJK-Regular.ttc 那一个（18.6M），其余删掉。
+# 全是方框。选择 font-noto-cjk 而非 font-wqy-zenhei 的理由：
+#   - 正黑为 2007 年设计，小字号下笔画偏窄
+#   - 该包的 TTC 同时包含「黑体」与「等宽黑体」两个字面，终端内汉字才能恰好
+#     占据 2 个字符格（等宽面的拉丁 0.5em、汉字 1em）；以其它中文字体搭配
+#     DejaVu Mono，汉字会空出半格
+# 包本身 72M（Sans/Serif × Regular/Bold 共 4 个 ttc），configure-rootfs.sh 中
+# 仅保留 NotoSansCJK-Regular.ttc（19.5M），其余删除。
 font-noto-cjk
 
 # 图标主题（默认只有 hicolor，菜单/面板会没图标）

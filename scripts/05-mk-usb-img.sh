@@ -3,15 +3,15 @@
 #
 # 用法:
 #   sudo ./scripts/05-mk-usb-img.sh [大小] [arch...]
-#   sudo ./scripts/05-mk-usb-img.sh 512M          # 只求能装下当前内容的最小平米
+#   sudo ./scripts/05-mk-usb-img.sh 512M      # 指定镜像大小，需大于内容体积
 #
-# 产物在 dist/ 下：linuxpe-<ver>-usb.img（稀疏文件，实际占用≈内容大小）
-# 是否再压一层 zstd 由 --zst 决定；实测收益只有 4%（initrd 本身已是 zstd），
-# 传输场景才值得，本地用不必。
+# 产物在 dist/ 下：linuxpe-<ver>-usb.img（稀疏文件，实际占用≈内容大小）。
+# 是否再压一层 zstd 由调用方决定；实测收益约 4%（initrd 本身已是 zstd），
+# 仅在网络传输场景有意义。
 source "$(dirname "$0")/lib.sh"
 
 need_root
-SIZE=${1:-1024M}; shift || true
+SIZE=${1:-640M}; shift || true   # 与 Makefile 的 SIZE 默认值保持一致
 ARCHS=${*:-$ARCHES}
 
 IMG="$DIST/linuxpe-${ALPINE_VER}-usb.img"
@@ -22,10 +22,10 @@ mep "内容约 ${NEED}M，镜像大小 $SIZE"
 
 rm -f "$IMG"
 truncate -s "$SIZE" "$IMG"
-sgdisk --clear --new=1:2048:0 --typecode=1:ef00 --change-name=1:OELIVE "$IMG" >/dev/null 2>&1
+sgdisk --clear --new=1:2048:0 --typecode=1:ef00 --change-name=1:LINUXPE "$IMG" >/dev/null 2>&1
 
 LD=$(losetup -Pf --show "$IMG")
-mkfs.vfat -F32 -n OELIVE "${LD}p1" >/dev/null 2>&1
+mkfs.vfat -F32 -n LINUXPE "${LD}p1" >/dev/null 2>&1
 mkdir -p /mnt/lp-usb
 mount "${LD}p1" /mnt/lp-usb
 

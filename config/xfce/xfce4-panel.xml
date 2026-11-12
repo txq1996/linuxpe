@@ -28,9 +28,9 @@
     <property name="plugin-1" type="string" value="applicationsmenu"/>
     <property name="plugin-2" type="string" value="tasklist">
       <property name="grouping" type="uint" value="1"/>
-      <!-- 不显示"抓手"：这个插件的 show-handle 默认是 true，空任务栏时会在
-           开始菜单右边画一个很小的竖条抓取柄，看着像个多余的小按钮。
-           面板已经 position-locked，抓手没有用处。 -->
+      <!-- 关闭抓手：show-handle 默认为 true，任务栏为空时会在开始菜单右侧绘制
+           一条很窄的抓取柄，视觉上像多余的小按钮。面板已 position-locked，
+           抓手无实际用途。 -->
       <property name="show-handle" type="bool" value="false"/>
     </property>
     <property name="plugin-3" type="string" value="separator">
@@ -41,8 +41,8 @@
       <property name="square-icons" type="bool" value="true"/>
     </property>
     <property name="plugin-5" type="string" value="clock">
-      <!-- digital-format 是 4.10 的老键名，4.16+ 会把它迁移成 digital-time-format，
-           这里两个都写，免得将来清理老键时格式丢回默认的 %H:%M。 -->
+      <!-- digital-format 是 4.10 的旧键名，4.16+ 会将其迁移为 digital-time-format。
+           两个键同时写入，以免后续清理旧键时格式回落到默认的 %H:%M。 -->
       <property name="digital-format" type="string" value="%F %H:%M"/>
       <property name="digital-time-format" type="string" value="%F %H:%M"/>
       <!-- 3 = 时间在日期旁边（这一行只有时间，所以就是单行显示） -->

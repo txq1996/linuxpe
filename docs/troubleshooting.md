@@ -1,248 +1,299 @@
-# 踩坑记录
+# 故障排查记录
 
-按「现象 → 根因 → 处理」记录，都是实际调试出来的，不是猜的。
-
----
-
-## 1. initrd 里所有模块都加载不了，`/sys/block` 只有 ramN
-
-**现象**：启动后没有任何磁盘和网卡，`ls /sys/block` 只列出 `ram0..ram15`。
-
-**根因**：`modules.dep` 是 0 行。构建时用宿主机的 `depmod -b <树> <kver>` 重建索引，
-宿主机 depmod 版本和目标内核 6.18 对不上，直接生成了一个空文件，把 rootfs 里原来那份正确的覆盖掉了。
-busybox/kmod 的 modprobe 读不到依赖关系，静默失败。
-
-**处理**：模块先解压成 `.ko`（`.ko.gz` 一并处理，避免内核对压缩模块支持差异），
-再用**目标 rootfs 自己的** depmod 重建：`chroot <rootfs> depmod -b /tmp/irtree <kver>`。
+按「现象 → 根因 → 处理」记录构建与启动过程中遇到的实际问题，均为实测结论。
 
 ---
 
-## 2. 网卡、磁盘、键盘全部不出现（Hyper-V 里表现为键盘敲不动）
+## 1. initrd 内所有模块无法加载，`/sys/block` 仅有 ramN
 
-**现象**：模块文件都在 initrd 里，`modules.dep` 也正常，但设备就是不出现。
+**现象**：启动后没有任何磁盘与网卡设备，`ls /sys/block` 只列出 `ram0..ram15`。
 
-**根因**：内核探测设备发生在很早的阶段，那时 initramfs 的 `/sbin/modprobe` 还不可用（或 `/proc` 未挂载），
-`request_module()` 全部失败；之后没有任何机制再触发一次，设备就一直是「有硬件、没驱动」的状态。
-Hyper-V 尤其明显：合成键盘挂在 VMBus 上，**VMBus 本身没加载，键盘设备根本不存在**，
-`hyperv-keyboard` 模块再全也没用。
+**根因**：`modules.dep` 为 0 行。构建时以宿主机的 `depmod -b <树> <kver>` 重建索引，
+宿主机 depmod 版本与目标内核 6.18 不匹配，生成了空文件并覆盖 rootfs 中原本正确的一份。
+busybox / kmod 的 modprobe 读不到依赖关系，静默失败。
 
-**处理**：`init` 里分三层加载：
+**处理**：先将模块解压为 `.ko`（`.ko.gz` 一并处理，避免内核对压缩模块支持差异），
+再用**目标 rootfs 自身的** depmod 重建：`chroot <rootfs> depmod -b /tmp/irtree <kver>`。
+
+---
+
+## 2. 网卡、磁盘、键盘全部不出现（Hyper-V 中表现为键盘无响应）
+
+**现象**：模块文件均在 initrd 内，`modules.dep` 正常，但设备不出现。
+
+**根因**：内核探测设备发生在极早阶段，此时 initramfs 的 `/sbin/modprobe` 尚不可用
+（或 `/proc` 未挂载），`request_module()` 全部失败，之后没有机制再次触发，设备始终处于
+「有硬件、无驱动」状态。Hyper-V 尤为明显：合成键盘挂载于 VMBus，**VMBus 本身未加载时
+键盘设备根本不存在**，`hyperv-keyboard` 模块再完整也无济于事。
+
+**处理**：`init` 内分三层加载：
 
 1. 先加载总线驱动本身：`hv_vmbus` `virtio` `virtio_pci` `virtio_mmio`
-2. 再加载常见外设：`hv_storvsc` `hv_netvsc` `hyperv_keyboard` `hyperv_drm` `virtio_blk` `ahci` `nvme` `e1000` …
-3. 最后对 `/sys/bus/*/devices/*/uevent` 写 `add` 重放一轮，让**所有**设备按 modalias 自动匹配驱动
+2. 再加载常见外设：`hv_storvsc` `hv_netvsc` `hyperv_keyboard` `hyperv_drm` `virtio_blk`
+   `ahci` `nvme` `e1000` 等
+3. 最后向 `/sys/bus/*/devices/*/uevent` 写入 `add` 重放一轮，使**所有**设备按 modalias
+   自动匹配驱动
 
-等价于 `udevadm trigger`，但只依赖 busybox，不需要 udev。
+等价于 `udevadm trigger`，但仅依赖 busybox，不需要 udev。
 
 ---
 
 ## 3. `df /` 报 `can't find mount point`
 
-**现象**：系统能跑，但 `df -h /` 报错，`findmnt /` 什么都没有。
+**现象**：系统可运行，但 `df -h /` 报错，`findmnt /` 无输出。
 
-**根因**：initramfs 的根是 `rootfs`（ramfs），它不是一个挂载点，不会出现在 `/proc/self/mountinfo` 里。
-试过 `mount --bind / /` 也没用，df 仍然按路径查不到。
+**根因**：initramfs 的根为 `rootfs`（ramfs），并非挂载点，不会出现在
+`/proc/self/mountinfo` 中。`mount --bind / /` 亦无效，df 仍按路径查不到。
 
-**处理**：不用 ramfs 当最终根。`init` 建一个 tmpfs，把 rootfs 拷进去，`switch_root` 切过去。
-好处有三个：`/` 是真实挂载点（df/findmnt 正常）、tmpfs 页面可回收可换出、旧 ramfs 被 switch_root 释放所以占用不翻倍。
-
-代价是启动时多一次 266M 的拷贝（约 2 秒）。
-
----
-
-## 4. `apk add` 下载 146M 内核包时卡死
-
-**现象**：`apk add linux-lts` 卡在某个包不动，缓存几十 KB/s 地涨，几十分钟不结束。
-同一个 URL 用 curl 下载是 14 MB/s。
-
-**根因**：apk 3.0 的单流下载器在这种镜像上表现极差，与网络无关。
-
-**处理**：绕开 apk 的下载器 ——
-先 `apk add --simulate` 拿到完整的包名+版本列表，解析 APKINDEX 得到 main/community 归属，
-用 `xargs -P 16 curl -O` 并行抓到本地目录，最后 `apk add --no-network /本地目录/*.apk` 离线安装。
-`scripts/lib.sh` 里的 `fetch_packages()` 就是干这个的。
+**处理**：不以 ramfs 作为最终根。`init` 建立 tmpfs，将 rootfs 复制进去后 `switch_root`。
+三项收益：`/` 成为真实挂载点（df / findmnt 正常）、tmpfs 页面可回收可换出、旧 ramfs 被
+switch_root 释放，占用不会翻倍。代价是启动时多一次约 266 M 的复制（约 2 秒）。
 
 ---
 
-## 5. QEMU 的 ARM 固件卡在版本横幅
+## 4. `apk add` 下载 146 M 内核包时停滞
 
-**现象**：`qemu-system-aarch64 -M virt -cpu max` 加 AAVMF，串口只输出
-`UEFI firmware (version ...)` 一行，然后什么都不发生。
+**现象**：`apk add linux-lts` 卡在某个包，缓存以几十 KB/s 增长，数十分钟不结束；
+同一 URL 用 curl 下载可达 14 MB/s。
 
-**根因**：`-cpu max` 与 AAVMF 不兼容，固件在初始化阶段就挂了。
+**根因**：apk 3.0 的单流下载器在该镜像上表现不佳，与网络无关。
 
-**处理**：`-cpu cortex-a72 -smp 4`，并且加 `-device virtio-gpu-pci`（给固件一个 GOP）。
+**处理**：绕过 apk 下载器——先以 `apk add --simulate` 取得完整的包名与版本列表，解析
+APKINDEX 得到 main / community 归属，用 `xargs -P 16 curl -O` 并行下载至本地目录，
+最后以 `apk add --no-network /本地目录/*.apk` 离线安装。
+实现见 `scripts/lib.sh` 的 `fetch_packages()`。
 
 ---
 
-## 6. loongarch64 内核在 `i8042_flush` 崩溃
+## 5. QEMU 的 ARM 固件停在版本横幅
 
-**现象**：QEMU loongarch virt 上内核 oops，`Unable to handle kernel paging request`，
-调用栈在 `i8042_flush+0x58`。
+**现象**：`qemu-system-aarch64 -M virt -cpu max` 配合 AAVMF，串口仅输出
+`UEFI firmware (version ...)` 一行，随后无任何动作。
+
+**根因**：`-cpu max` 与 AAVMF 不兼容，固件在初始化阶段即失败。
+
+**处理**：改用 `-cpu cortex-a72 -smp 4`，并追加 `-device virtio-gpu-pci`（为固件提供 GOP）。
+
+---
+
+## 6. loongarch64 内核在 `i8042_flush` 处崩溃
+
+**现象**：QEMU loongarch virt 上内核 oops，报 `Unable to handle kernel paging request`，
+调用栈位于 `i8042_flush+0x58`。
 
 **根因**：QEMU 的 loongarch virt 不提供 ACPI 表（`System description tables not found`），
-内核仍去探测 i8042 键盘控制器，读了一个不存在的地址。真机有完整 ACPI，不会走到这条路径。
+内核仍去探测 i8042 键盘控制器，读取了不存在的地址。真机具备完整 ACPI，不会进入该路径。
 
-**处理**：测试时加 `initcall_blacklist=i8042_init`。这只是模拟器环境的绕法，不进产品配置。
-
----
-
-## 7. loongarch64 在 QEMU 里看不到网卡
-
-**根因**：同上，没有 ACPI 表 → PCI 总线枚举不出来 → 任何 PCI 网卡（e1000/virtio-net-pci）都不出现；
-而 loongarch 的 virt 机器又没有 virtio-mmio 总线，`virtio-net-device` 也挂不上。
-
-**结论**：模拟环境测不了 loongarch 的网络，属环境限制。用户在真机（3A5000/3A6000 + UEFI/ACPI）不受影响。
+**处理**：测试时追加 `initcall_blacklist=i8042_init`。此为模拟器环境的规避方式，不进入
+产品配置。
 
 ---
 
-## 8. xorriso 做 ISO 的两个坑
+## 7. loongarch64 在 QEMU 内无法识别网卡
 
-- `-no-emulation-boot` 不被识别，mkisofs 兼容模式里要写 **`-no-emul-boot`**
-- `-e` 的路径是**相对 ISO 树根**的，引导镜像必须放在树里，不能指到树外的绝对路径
+**根因**：同上，缺少 ACPI 表导致 PCI 总线无法枚举，任何 PCI 网卡（e1000 / virtio-net-pci）
+都不会出现；而 loongarch 的 virt 机型又没有 virtio-mmio 总线，`virtio-net-device` 同样
+无法挂载。
 
-另外 `mkfs.vfat -F16` 在 8M 上会报 "too small"，El Torito 引导镜像用 16M。
+**结论**：该架构的网络无法在模拟环境中验证，属于环境限制。真机（3A5000 / 3A6000，具备
+UEFI/ACPI）不受影响。
 
 ---
 
-## 9. 串口 getty 不能用 `getty -a`
+## 8. xorriso 生成 ISO 的两个问题
 
-busybox 的 `getty` 没有 autologin 选项，用 util-linux 的 `agetty --autologin root` 才有。
-另外 inittab 里**不要写不存在的串口**（比如 x86 上写 `ttyS1`），init 会不断 respawn 失败进程。
+- `-no-emulation-boot` 不被识别，mkisofs 兼容模式下须写作 **`-no-emul-boot`**
+- `-e` 的路径相对于 **ISO 树根**，引导镜像必须置于树内，不能指向树外的绝对路径
+
+另：`mkfs.vfat -F16` 在 8 M 镜像上会报 "too small"，El Torito 引导镜像取 16 M。
+
+---
+
+## 9. 串口 getty 不能使用 `getty -a`
+
+busybox 的 `getty` 没有 autologin 选项，须使用 util-linux 的 `agetty --autologin root`。
+另：inittab 中**不要写入不存在的串口**（例如在 x86 上写 `ttyS1`），否则 init 会不断
+respawn 失败进程。
 
 ---
 
 ## 10. QEMU 参数顺序
 
-`-device usb-storage,bus=xhci.0` 必须写在 `-device qemu-xhci,id=xhci` **之后**，否则报
+`-device usb-storage,bus=xhci.0` 必须位于 `-device qemu-xhci,id=xhci` **之后**，否则报
 `Bus 'xhci.0' not found`。QEMU 按命令行顺序创建对象。
 
 ---
 
-## 11. 控制台中文为什么做不了（结论：放弃，控制台保持英文）
+## 11. 控制台中文不可行（结论：控制台保持英文）
 
-**现象**：想在 tty1 上显示中文，做了字体却只覆盖部分汉字。
+**现象**：尝试在 tty1 显示中文，制作字体后仅覆盖部分汉字。
 
 **过程**：
 
-1. 用 GNU Unifont 的 `unifont.hex` 生成 16x16 PSF2，65536 个字形（BMP 全量）。
-   `setfont` 报 `ioctl(KDFONTOP): Invalid argument` —— 内核直接拒绝。
-2. 降成 512 字形后可以加载，截图确认汉字能渲染。
-3. 但 512 是硬上限，只能装 ASCII + 约 400 个常用字，生僻字/新词一律显示空白。
+1. 以 GNU Unifont 的 `unifont.hex` 生成 16x16 PSF2，共 65536 个字形（BMP 全量）。
+   `setfont` 报 `ioctl(KDFONTOP): Invalid argument`，被内核直接拒绝。
+2. 降至 512 字形后可加载，截图确认汉字可渲染。
+3. 但 512 为硬上限，只能容纳 ASCII 与约 400 个常用字，生僻字与新词一律空白。
 
-**根因**：Linux 内核虚拟控制台的字形数上限是 **512**（`MAX_GLYPH`），编译期固定，
-不是发行版限制，Debian/Ubuntu 的控制台同样显示不了中文。真正的中文控制台要靠用户态终端
-（fbterm / kmscon / zhcon），Alpine 稳定仓库没有，只有 edge/testing 里有 kmscon，
-依赖 DRM，且三个架构覆盖不全。
+**根因**：Linux 内核虚拟控制台的字形数上限为 **512**（`MAX_GLYPH`），编译期固定，不属于
+发行版限制，Debian / Ubuntu 的控制台同样无法显示中文。真正的中文控制台需要用户态终端
+（fbterm / kmscon / zhcon），Alpine 稳定仓库未提供，仅 edge/testing 有 kmscon，且依赖 DRM，
+三种架构覆盖不全。
 
-**决定**：控制台保持英文，中文只在 SSH 会话里提供（那里没有字形限制，是完整支持）。
+**决定**：控制台保持英文，中文仅在 SSH 会话中提供。
 
-**附带的两个坑（做 PSF2 时踩到的）**：
+**附带的两个问题（制作 PSF2 时遇到）**：
 
-- PSF2 头部 magic 是 **按字节写 `72 B5 4A 86`**，其余字段小端。写成小端 magic 会报 `bad utf8`。
-- kbd 的 PSF2 unicode 表既不是 UTF-16 也不是固定 2 字节，而是**每个字形一条 UTF-8 序列 + `0xFF` 分隔**。
-  写成 UTF-16 会报 `Bad input file size`。判断方法：解压任意真实 `.psf.gz`，
-  看 `hdrsize+charcount*charsize` 之后那段字节，就能看出是 UTF-8 文本。
+- PSF2 头部 magic 须**按字节写 `72 B5 4A 86`**，其余字段小端。以 uint32 小端写入会报
+  `bad utf8`。
+- kbd 的 PSF2 unicode 表既非 UTF-16 也非固定 2 字节，而是**每个字形一条 UTF-8 序列，
+  以 `0xFF` 分隔**。写成 UTF-16 会报 `Bad input file size`。判断方法：解压任意真实
+  `.psf.gz`，查看 `hdrsize+charcount*charsize` 之后的字节即可确认。
 
-`tools/mk-psf2.py` 实现了这两点，可作参考。
+`tools/mk-psf2.py` 实现了上述两点，可作为参考。
 
-## 12. 图形界面是英文或方框（三件事缺一不可）
+## 12. 图形界面为英文或方框（三项条件缺一不可）
 
-**现象**：`GUI=1` 的镜像进了桌面，菜单还是英文；或者程序中文名的位置是一个个方框。
+**现象**：`GUI=1` 的镜像进入桌面后菜单仍为英文；或程序中文位置显示为方框。
 
-**按顺序查，三个条件互相独立**：
+**排查顺序**（三项条件相互独立）：
 
 ```bash
-# 1) 会话里到底有没有 LANG —— 没有的话 .mo 再全也不会被选中
+# 1) 会话内是否存在 LANG —— 缺失时翻译文件再完整也不会被选用
 cat /proc/$(pgrep -n xfce4-panel)/environ | tr '\0' '\n' | grep -E '^(LANG|LC_ALL)='
 
-# 2) 翻译在不在（Alpine 拆成 -lang 子包，不装主包也不会带）
-ls /usr/share/locale/zh_CN/LC_MESSAGES/ | head      # 应能看到 xfce4-panel.mo 之类
-LANG=zh_CN.UTF-8 xfconf-query --help | head -3      # 出中文说明 gettext 链路是通的
+# 2) 翻译是否存在（Alpine 拆分为 -lang 子包，不装主包不会携带）
+ls /usr/share/locale/zh_CN/LC_MESSAGES/ | head      # 应可见 xfce4-panel.mo 等
+LANG=zh_CN.UTF-8 xfconf-query --help | head -3      # 输出中文说明 gettext 链路正常
 
-# 3) 有没有含汉字的字体（有 .mo 但没字形 = 方框）
+# 3) 是否存在含汉字的字体（有 .mo 但无字形 = 方框）
 fc-list :lang=zh
 fc-match 'Sans:lang=zh-cn'
 ```
 
-**最常见的两个坑**：
+**两个常见原因**：
 
-- **LANG 没传进 X**。tty1 的图形会话由 `/usr/local/bin/linuxpe-gui` 直接 exec
-  `startx`，不经过 login，所以 `/etc/profile.d/*.sh` 不会被执行——LANG、TZ 必须在
-  那个脚本里显式 `export`。同理，`TZ` 缺了会让面板时钟显示 UTC。
-- **只装了字体没装 `-lang`**（或反过来）。两者都不可替代：字体决定"能不能画出字"，
-  翻译决定"画出来的是中文还是英文原文"。
+- **LANG 未传入 X**。tty1 的图形会话由 `/usr/local/bin/linuxpe-gui` 直接 exec `startx`，
+  不经过 login，`/etc/profile.d/*.sh` 不会被执行，LANG 与 TZ 必须在该脚本内显式 `export`。
+  缺少 `TZ` 会使面板时钟显示 UTC。
+- **只安装字体或只安装 `-lang`**。二者不可互替：字体决定能否绘制汉字，翻译决定绘制出的
+  是中文还是英文原文。
 
-**关于 musl**：Alpine 没有 glibc 那套 locale 数据库，也不需要 `locale-gen` 或
-`/usr/lib/locale/locale-archive`。musl 的 gettext 直接解析 `LANG`，把
-`zh_CN.UTF-8` 拆成 `zh_CN` 再去找目录，所以 `LANG=zh_CN.UTF-8` 在 Alpine 上是有效的；
-`locale -a` 命令不存在是正常的，不代表不支持。
+**关于 musl**：Alpine 没有 glibc 的 locale 数据库，也不需要 `locale-gen` 或
+`/usr/lib/locale/locale-archive`。musl 的 gettext 直接解析 `LANG`，将 `zh_CN.UTF-8` 拆为
+`zh_CN` 后查找目录，因此在 Alpine 上 `LANG=zh_CN.UTF-8` 有效；`locale -a` 命令不存在属正常
+现象，不代表不支持。
 
-## 13. 终端里中文间距被拉松（字没缺，就是字距大）
+## 13. 终端内中文字距偏大（字形完整，仅间距异常）
 
-**现象**：界面中文正常，但终端里 `ls` 出的中文文件名一个字一个字隔得很开，像加了字距。
+**现象**：界面中文正常，但终端内 `ls` 输出的中文文件名逐字间隔过大。
 
-**根因**：终端是字符格排版，格子宽度取自"主字体"的步进。`font-noto-cjk` 之外的
-中文字体大多是 1 em 宽的汉字，而 DejaVu Sans Mono 的步进是 **0.602 em**，
-汉字占 2 格 = 1.204 em，多出 0.204 em 就成了空隙。这不是 bug，是两款字体步进不匹配。
+**根因**：终端按字符格排版，格宽取自主字体的步进。除 `font-noto-cjk` 外的中文字体多为
+1 em 宽的汉字，而 DejaVu Sans Mono 的步进为 **0.602 em**，汉字占 2 格即 1.204 em，多出
+0.204 em 形成空隙。这不是缺陷，而是两款字体步进不匹配。
 
 **判断**：
 
 ```bash
-fc-match monospace          # 终端实际用的字体
+fc-match monospace          # 终端实际使用的字体
 fc-match 'monospace:lang=zh-cn'
-# 量步进（em=1000 时）：拉丁 A 和汉字「文」的比值应为 2.00 才严丝合缝
+# 量步进（em=1000 时）：拉丁 A 与汉字「文」的比值应为 2.00
 ```
 
-**修法**：用带等宽面的中文字体（`Noto Sans Mono CJK SC`，拉丁 0.5 em、汉字 1 em），
-并在 `/etc/fonts/local.conf` 里把 `monospace` 族 prefer 到它——注意
-`xfce4-terminal` 的默认字体是 `Monospace 12`，走 fontconfig 通用族名，
-**改 xfconf 里的 `MonospaceFontName` 对它无效**。
+**修法**：使用带等宽面的中文字体（`Noto Sans Mono CJK SC`，拉丁 0.5 em、汉字 1 em），并在
+`/etc/fonts/local.conf` 中将 `monospace` 族 prefer 至该字体。注意 `xfce4-terminal` 的默认
+字体为 `Monospace 12`，解析 fontconfig 通用族名，**修改 xfconf 的 `MonospaceFontName`
+对其无效**。
 
-反例（试过）：Google Fonts 的 Noto Sans SC 单文件只有比例面，界面很好看，
-但终端中文必然被拉松——除非另配一个 0.5 em 步进的等宽拉丁字体。
+反例（已尝试）：Google Fonts 的 Noto Sans SC 单文件仅有比例面，界面观感良好，但终端中文
+必然被拉宽，除非另配 0.5 em 步进的等宽拉丁字体。
 
-## 14. 图形桌面里的终端起的是 sh，不是 bash
+## 14. 图形桌面内的终端启动的是 sh 而非 bash
 
-**现象**：tty1 进桌面后打开终端，`echo $0` 是 `sh`、`$SHELL` 是 `/bin/sh`；
-同一个镜像 SSH 进来却是 bash。`/etc/passwd` 里 root 明明写着 `/bin/bash`。
+**现象**：tty1 进入桌面后打开终端，`echo $0` 为 `sh`、`$SHELL` 为 `/bin/sh`；同一镜像
+经 SSH 登录则为 bash。`/etc/passwd` 中 root 的 shell 明确为 `/bin/bash`。
 
 **根因**：图形会话由 `/usr/local/bin/linuxpe-gui` 直接 exec `startx`，不经过 login，
-`SHELL` 继承的是 init 传下来的 `/bin/sh`（busybox）。`xfce4-terminal` 起 shell 时
-优先看 `$SHELL`，**不读 `/etc/passwd`**，于是 passwd 里那行形同虚设。
+`SHELL` 继承 init 传入的 `/bin/sh`（busybox）。`xfce4-terminal` 启动 shell 时优先读取
+`$SHELL`，**不读取 `/etc/passwd`**，该行配置因此无效。
 
 **判断**：
 
 ```bash
 tr '\0' '\n' < /proc/$(pgrep -n xfce4-panel)/environ | grep SHELL
-# 输出 SHELL=/bin/sh 就中招了；应该是 /bin/bash
+# 输出 SHELL=/bin/sh 即命中该问题；预期为 /bin/bash
 ```
 
-**修法**：`linuxpe-gui` 里在 `exec startx` 之前 `export SHELL=/bin/bash`。
-别指望 `/etc/profile.d/*.sh`——那条链路只对 login shell 生效。
+**修法**：在 `linuxpe-gui` 中于 `exec startx` 之前 `export SHELL=/bin/bash`。
+`/etc/profile.d/*.sh` 对此无效，该机制仅对 login shell 生效。
 
-
-## 15. xfconf 改了面板设置，界面没反应
+## 15. 修改 xfconf 面板属性后界面无变化
 
 **现象**：`xfconf-query -c xfce4-panel -p /plugins/plugin-5/digital-time-font -s "Sans 20"`
-返回成功、`-lv` 也读得到新值，但屏幕上的时钟一点没变，于是以为这些属性是"死"的。
-（我在这上面误判过一次：其实属性完全有效，是面板没重排。）
+返回成功，`-lv` 也能读到新值，但时钟外观无变化，容易误判为属性未生效。
+（该属性实际有效，问题在于面板未重新布局。）
 
-**根因**：面板把插件属性读进内存后只在收到通知时重排。用 `xfce4-panel -r` 想重启，
-在 Alpine 上会走 D-Bus 报 `org.xfce.Panel was not provided by any .service files`，
-看着像执行了其实什么都没发生。
+**根因**：面板将插件属性读入内存后，仅在收到通知时重新布局。以 `xfce4-panel -r` 尝试重启，
+在 Alpine 上会经 D-Bus 报 `org.xfce.Panel was not provided by any .service files`，看似
+已执行，实际未发生任何动作。
 
-**判断**：改完属性后截图比墨迹尺寸，没变就是没生效；或看
+**判断**：修改属性后截图比对墨迹尺寸，未变化即未生效；或查看
 `/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml` 的 mtime
-（xfconfd 落盘要等几十秒，内存里的值才是实时的）。
+（xfconfd 落盘需等待数十秒，内存中的值才是实时的）。
 
-**修法**：改配置 → **下次启动**生效（构建时写进 xml 就够了，这是推荐路径）。
-要在运行中的会话里立刻生效，得杀掉面板再用会话自己的环境重启：
+**修法**：修改配置后于**下次启动**生效（构建时写入 xml 即可，为推荐路径）。若需在运行中的
+会话内立即生效，须终止面板并以会话自身的环境重新启动：
 
 ```bash
 P=$(pgrep -o -f 'xfce4-panel$')
-# 从 /proc/$P/environ 抄 DISPLAY / DBUS_SESSION_BUS_ADDRESS 等，否则新进程连不上会话总线
+# 从 /proc/$P/environ 取 DISPLAY / DBUS_SESSION_BUS_ADDRESS 等，否则新进程无法连接会话总线
 ```
 
-实测 `digital-time-font` 从 `Sans 11` 改到 `Sans 14`，时钟墨迹立刻从 111×11 变成 139×14。
+实测 `digital-time-font` 由 `Sans 11` 改为 `Sans 14`，时钟墨迹立即由 111×11 变为 139×14。
 
+## 16. 图形会话只有 xfce4-session，没有窗口管理器，且黑屏很久
+
+**现象**：`GUI=1` 镜像启动后，SSH/串口都正常，但画面长时间纯黑；`ps` 里只有
+`xfce4-session` 与 `xfconfd`，看不到 `xfwm4` / `xfce4-panel` / `xfdesktop`。
+手工执行 `xfwm4 --replace` 报 `Couldn't open libGL.so.1`。
+
+**根因**：为缩减体积，`configure-rootfs.sh` 删掉了 `libgallium-*.so` 与
+`libLLVM.so.*`（合计约 224 MiB），却留下了 `libGL.so.1`。mesa 26 的
+`libGL.so.1` 直接链接 libgallium，符号全部来自该库（而 libgallium 又硬链接
+libLLVM）——删掉依赖后，`ldd /usr/lib/libGL.so.1` 会列出数十个
+`symbol not found`。libepoxy 打开这个半残的 libGL 即失败，xfwm4 因此无法启动；
+xfce4-session 反复等待/重试窗口管理器，把首屏时间拖到两分钟。
+
+注意 **libgallium 不能单独保留**：它同样硬依赖 libLLVM 的 `_ZN4llvm*` 符号，
+只留前者依旧加载失败。要么整条 GL 链全留（+224 MiB 解包 / 约 65 MiB 压缩包），
+要么全删。
+
+**处理**（本项目采用后者，保持精简）：删除 `libgallium` / `libLLVM` / `dri` /
+`spirv-*` 的同时，把 GL 用户态入口一并移除——`libGL.so.*`、`libGLX.so.*`、
+`libGLdispatch.so.*`、`libEGL.so.*`、`libGLESv2.so.*`、`libOpenGL.so.*` 与
+Xorg 的 `extensions/libglx.so`。这样 `dlopen` 会干净地失败并回退到 X11 软件
+渲染，而不是加载一个坏掉的库。
+
+**验证**（2026-11-12，Alpine 3.24.4 / mesa 26.1.6，QEMU + OVMF）：修复后
+`xfwm4`、`xfce4-panel`、`xfdesktop`、`xfce4-power-manager` 均在开机约 55 秒内
+全部就绪；打开终端可见完整标题栏与任务栏窗口项。
+
+## 17. 传了 `GUI=1`，构建出来的却是命令行版
+
+**现象**：按文档执行 `sudo -E GUI=1 DESKTOP=xfce ./scripts/01-build-rootfs.sh x86_64`，
+构建日志显示只解析出约 196 个包（桌面版应为约 386 个），成品没有 X。
+
+**根因**：Ubuntu 25.10 起默认 sudo 为 `sudo-rs`，它不支持 `-E`，只打印一行
+`sudo: preserving the entire environment is not supported, '-E' is ignored`，
+然后**继续执行**。环境变量并未传入，`GUI=1` 因此被静默丢弃。经典 sudo 无此问题。
+
+**处理**：用环境变量赋值语法，两种 sudo 行为一致：
+
+```bash
+sudo GUI=1 DESKTOP=xfce ./scripts/01-build-rootfs.sh x86_64
+# 或
+sudo env GUI=1 DESKTOP=xfce WORK=/path ./scripts/01-build-rootfs.sh x86_64
+```
+
+`--preserve-env=GUI,DESKTOP` 同样有效。构建日志里「需要 386 个包」与
+`GUI=1: tty1 进 xfce` 可作为是否生效的快速核对点。

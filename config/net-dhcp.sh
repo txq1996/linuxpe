@@ -1,12 +1,12 @@
 #!/bin/sh
 # linuxpe 后台网络服务：给所有网卡自动 DHCP
 #
-# 之所以不用 `local` 里的一把梭：那个只在开机时跑一次，之后才枚举出来的
-# USB 网卡（或网线晚插、驱动晚就绪）就没人管了。这里改成常驻巡检：
-#   - 每 3 秒扫一遍 /sys/class/net
-#   - 网卡没有 IPv4 且没有 udhcpc 在跑，就 `ip link set up` 再起一个 udhcpc
-#   - 载波掉了（拔网线、拔卡）就停掉该网卡的 udhcpc，插回来自动重新申请
-# 不依赖 udev，只有 mdev 的环境一样工作。
+# 不使用仅在开机执行一次的 `local` 脚本：该方式无法覆盖启动后才枚举出来的 USB 网卡，
+# 以及网线后插、驱动延迟就绪等情形。此处改为常驻巡检：
+#   - 每 3 秒扫描一遍 /sys/class/net
+#   - 网卡无 IPv4 地址且没有 udhcpc 在运行，则 `ip link set up` 并启动 udhcpc
+#   - 载波消失（拔网线、拔卡）时终止该网卡的 udhcpc，重新接入后自动重新申请
+# 不依赖 udev，仅有 mdev 的环境同样适用。
 
 STATE=/run/linuxpe-net-dhcp
 mkdir -p "$STATE" 2>/dev/null

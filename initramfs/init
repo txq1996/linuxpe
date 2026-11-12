@@ -75,14 +75,14 @@ msg "disks: $(ls /sys/block 2>/dev/null | tr '\n' ' ')"
 mkdir -p /newroot
 mount -t tmpfs -o mode=0755 tmpfs /newroot || exec /bin/sh
 
-# 这一步要拷贝几百 MB，是整个开机里最慢的一段：先打一行提示，
-# 再每秒打一个点，免得又变成"黑屏等很久"。
+# 此步需拷贝数百 MB，是开机过程中最慢的一段：先输出提示行，
+# 再每秒输出一个点，避免出现长时间无输出的黑屏等待。
 msg "copying root filesystem to RAM (this is the slow part)"
 t0=$(uptime_s)
 ( while :; do printf '.'; sleep 1; done ) &
 spinner=$!
 
-for d in bin etc lib lib64 opt root sbin srv usr var; do
+for d in bin etc home lib lib64 opt root sbin srv usr var; do
     [ -e "/$d" ] && cp -a "/$d" /newroot/ 2>/dev/null
 done
 [ -e /init ] && cp -a /init /newroot/init 2>/dev/null

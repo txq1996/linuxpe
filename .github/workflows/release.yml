@@ -52,8 +52,10 @@ jobs:
       - name: Build
         env:
           WORK: ${{ runner.temp }}/linuxpe-work
+          # 构建期下载走官方 CDN（runner 位于海外，跨境拉取国内镜像较慢）；
+          # 成品内的 apk 源由 APK_MIRROR 决定，保持默认的腾讯云，国内开箱即用。
           MIRROR: https://dl-cdn.alpinelinux.org/alpine
-          FALLBACK_MIRROR: https://mirrors.aliyun.com/alpine
+          FALLBACK_MIRROR: https://mirrors.cloud.tencent.com/alpine
           GUI: 1
           DESKTOP: xfce
           SIZE: 1024M

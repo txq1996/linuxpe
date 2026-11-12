@@ -1,0 +1,38 @@
+<?xml version="1.1" encoding="UTF-8"?>
+
+<!--
+  电源管理：维护盘不允许自行休眠、待机或关闭显示器。
+
+  三道限制中的两道在这里（第三道是 .xinitrc 里的 xset，见 linuxpe-gui 生成的
+  .xinitrc）：
+    - dpms-enabled = false     不启用 DPMS，显示器不会被 X 关掉
+    - presentation-mode = true 电源管理器的"演示模式"，一次性抑制所有省电行为
+    - dpms-on-*-sleep/off = 0  各供电状态下均不待机、不关屏
+    - blank-on-* = 0           不触发变黑
+    - inactivity-on-* = 14     14 是上游的"从不"取值（0–14 均表示从不，
+                               15 起才是分钟数），显式写出避免默认值差异
+    - lid-action-on-* = 0      合盖不动作（0 = 无操作，1 = 待机，2 = 休眠）
+    - logind-handle-lid-switch = false  合盖交给上面的策略，不交给 logind；
+                               本镜像用 OpenRC，没有 logind，此项为防御性设置
+-->
+<channel name="xfce4-power-manager" version="1.0">
+  <property name="xfce4-power-manager" type="empty">
+    <property name="dpms-enabled" type="bool" value="false"/>
+    <property name="presentation-mode" type="bool" value="true"/>
+
+    <property name="dpms-on-ac-sleep" type="uint" value="0"/>
+    <property name="dpms-on-ac-off" type="uint" value="0"/>
+    <property name="dpms-on-battery-sleep" type="uint" value="0"/>
+    <property name="dpms-on-battery-off" type="uint" value="0"/>
+
+    <property name="blank-on-ac" type="uint" value="0"/>
+    <property name="blank-on-battery" type="uint" value="0"/>
+
+    <property name="inactivity-on-ac" type="uint" value="14"/>
+    <property name="inactivity-on-battery" type="uint" value="14"/>
+
+    <property name="lid-action-on-ac" type="uint" value="0"/>
+    <property name="lid-action-on-battery" type="uint" value="0"/>
+    <property name="logind-handle-lid-switch" type="bool" value="false"/>
+  </property>
+</channel>

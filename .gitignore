@@ -12,6 +12,10 @@ repo/
 dl/
 *.squashfs
 
+# Python 字节码
+__pycache__/
+*.pyc
+
 # 编辑器
 .vscode/
 .idea/
@@ -19,5 +23,5 @@ dl/
 .DS_Store
 .vs
 
-# 工作区记忆（agent 本地笔记），不进 git
+# 本地工作区记忆（与代码无关）
 .workbuddy/

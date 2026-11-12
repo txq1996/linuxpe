@@ -123,6 +123,10 @@ EOF
         fluxbox)
             cat > "$R/root/.xinitrc" <<'EOF'
 #!/bin/sh
+# 关闭 X 服务端内建的屏保与 DPMS：维护盘不允许自行变黑或关屏
+xset s off 2>/dev/null
+xset -dpms 2>/dev/null
+xset s noblank 2>/dev/null
 fbsetroot -solid '#2e3440' 2>/dev/null
 xterm -fa 'DejaVu Sans Mono' -fs 11 -bg '#1e1e1e' -fg '#dcdcdc' &
 exec fluxbox
@@ -143,6 +147,12 @@ EOF
 # 先让 X 用输出设备的首选（通常也是最高）分辨率，再起会话
 xrandr --auto 2>/dev/null
 
+# 禁止休眠、待机与关屏。这里关掉的是 X 服务端内建的屏保与 DPMS；
+# xfce4-power-manager 的同类设置写在 xfce4-power-manager.xml，两层互为兜底。
+xset s off 2>/dev/null
+xset -dpms 2>/dev/null
+xset s noblank 2>/dev/null
+
 # xfdesktop 启动时如果 /backdrop 属性还不存在，会先画内置蓝色渐变壁纸，
 # 等兜底脚本改完再重画，看起来就是"先出壁纸，再变纯色"。
 # 所以在会话起来之前就把深色属性写进 xfconf：xfconfd 是 D-Bus 激活的，
@@ -152,9 +162,9 @@ if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-launch >/dev/null 2>&1;
 fi
 /usr/local/bin/linuxpe-backdrop --early
 
-# 面板上的电池插件只在真带电池的设备上挂：没有电池时 xfce4-power-manager 会画
-# 一个"带闪电的电池"（空状态），看着像一直在充电，比不显示更糟。
-# 面板自己的配置里带有 plugin-6，这里按硬件把 6 从 plugin-ids 里去掉。
+# 面板的电池插件仅在带电池的设备上启用：无电池时 xfce4-power-manager 会绘制空状态
+# 电池图标（带闪电），显示效果不如不显示。
+# 面板配置中带有 plugin-6，此处按实际硬件将 6 从 plugin-ids 中移除。
 ids="1 2 3 4 5"
 for d in /sys/class/power_supply/*; do
     [ -r "$d/type" ] && [ "$(cat "$d/type" 2>/dev/null)" = "Battery" ] && { ids="1 2 3 4 5 6"; break; }
@@ -183,6 +193,8 @@ EOF
             cp "$REPO/config/xfce/xfce4-panel.xml" "$XF/"
             cp "$REPO/config/xfce/xfwm4.xml"       "$XF/"
             cp "$REPO/config/xfce/xsettings.xml"   "$XF/"
+            # 不休眠、不待机、不关屏（合盖也不动作）
+            cp "$REPO/config/xfce/xfce4-power-manager.xml" "$XF/"
 
             # 桌面背景改深色纯色（显示器名不固定，进会话后按实际路径改）
             mkdir -p "$R/usr/local/bin" "$R/root/.config/autostart"
@@ -225,9 +237,8 @@ EOF
     cp "$REPO/config/fonts/local.conf" "$R/etc/fonts/local.conf"
 
     # --- 中文：翻译裁剪 ---------------------------------------------------
-    # -lang 子包带的是全部语言（gtk+3.0-lang 单个就 10M），全留会让 initrd
-    # 白胖二十多兆。程序里的原文都是英文，删掉非中文目录不会导致任何东西
-    # 显示不出来，只是回到英文而已。
+    # -lang 子包携带全部语言（gtk+3.0-lang 单个即 10M），全部保留会使 initrd
+    # 增大约 20M。程序内原文均为英文，删除非中文目录只会退回英文，不会造成缺字。
     if [ -d "$R/usr/share/locale" ]; then
         find "$R/usr/share/locale" -mindepth 1 -maxdepth 1 -type d \
             ! -name 'zh_CN' ! -name 'zh_TW' ! -name 'zh_HK' ! -name 'zh_SG' \
@@ -247,13 +258,13 @@ EOF
     fi
 
     # exo 自带两个 launcher 存根（Exec=exo-open --launch WebBrowser/MailReader）。
-    # 镜像里没有浏览器，也没有邮件客户端，留着就是两个点不开的菜单项；
-    # 下面"Exec 不存在就删"的规则删不掉它们——exo-open 本身是存在的。
+    # 镜像内没有浏览器与邮件客户端，保留即为两个无法启动的菜单项；
+    # 下述「Exec 不存在则删除」的规则无法覆盖它们——exo-open 本身是存在的。
     rm -f "$R/usr/share/applications/xfce4-mail-reader.desktop" \
           "$R/usr/share/applications/xfce4-web-browser.desktop"
 
-    # 精简菜单：Exec 指向的程序不存在的 .desktop 直接删掉，
-    # 免得菜单/设置里出现点了没反应的条目
+    # 精简菜单：删除 Exec 所指向的程序不存在的 .desktop，
+    # 避免菜单与设置中出现无法启动的条目
     for f in "$R"/usr/share/applications/*.desktop; do
         [ -f "$f" ] || continue
         line=$(sed -n 's/^Exec=//p' "$f" | head -1)
@@ -272,12 +283,23 @@ EOF
         rm -f "$f"
     done
 
-    # xorg-server 硬依赖 mesa-egl，会拖进 libgallium + libLLVM（约 225M）。
-    # 这套桌面只用 X11 2D（pixman/fb），不需要 GL，把大块二进制去掉。
+    # --- 去掉 GL 栈（约 224M）---------------------------------------------
+    # xorg-server 硬依赖 mesa-egl，会连带装入 libgallium（42M）与 llvm22-libs
+    # （182M，libgallium 直接链接其符号）。这套桌面只用 X11 2D（pixman），
+    # 不需要 GL。
+    #
+    # 必须整条链一起删：若只删 libgallium/libLLVM 而留下 libGL.so.1，会得到
+    # 一个符号全部无法解析的 libGL。libepoxy 打开它即失败，xfwm4 因此起不来
+    # （Alpine 的 XFCE 4.20 还经 libglycin 加载窗口图标，同一路径），表现为
+    # 会话里只有 xfce4-session、没有窗口管理器，且首屏黑屏被拖到约两分钟。
     rm -f "$R"/usr/lib/libLLVM.so.* "$R"/usr/lib/libgallium-*.so 2>/dev/null
     rm -rf "$R"/usr/lib/dri
-    # spirv-tools 只是 mesa 的调试工具，X11 2D 用不到
+    # spirv-tools 只是 mesa 的调试工具
     rm -f "$R"/usr/bin/spirv-*
+    # GL/EGL 用户态入口一并移除，让 dlopen 干净失败并回退软件渲染
+    rm -f "$R"/usr/lib/libGL.so.* "$R"/usr/lib/libGLX.so.* "$R"/usr/lib/libGLdispatch.so.* \
+          "$R"/usr/lib/libEGL.so.* "$R"/usr/lib/libGLESv2.so.* "$R"/usr/lib/libOpenGL.so.* \
+          "$R"/usr/lib/xorg/modules/extensions/libglx.so 2>/dev/null
 
     ok "GUI=1: tty1 进 $DESKTOP，tty2 为 root shell"
 fi
