@@ -48,8 +48,14 @@ ok "需要 $(wc -l < "/tmp/lp-pkg-$ARCH.txt") 个包"
 fetch_packages "$ARCH" "/tmp/lp-pkg-$ARCH.txt" "$WORK/repo/$ARCH"
 
 mep "离线安装到 rootfs"
+# 只安装本次解析出的包：repo 缓存里可能残留旧版本/已从 packages.txt 移除的包，
+# 直接 cp *.apk 会把它们一起装进 rootfs。
 rm -rf "$R/tmp/repo"; mkdir -p "$R/tmp/repo"
-cp "$WORK/repo/$ARCH"/*.apk "$R/tmp/repo/"
+while read -r n v; do
+    [ -z "$n" ] && continue
+    [ -f "$WORK/repo/$ARCH/$n-$v.apk" ] || die "缓存缺少 $n $v ($ARCH)"
+    cp "$WORK/repo/$ARCH/$n-$v.apk" "$R/tmp/repo/"
+done < "/tmp/lp-pkg-$ARCH.txt"
 chroot "$R" /bin/sh -c "cd /tmp/repo && apk add --no-network --no-progress /tmp/repo/*.apk" \
     > "/tmp/lp-install-$ARCH.log" 2>&1 || true
 grep -q 'error' "/tmp/lp-install-$ARCH.log" && \
