@@ -12,10 +12,15 @@ x86_64 / aarch64 / loongarch64 共用一套构建，UEFI 引导，全内存运�
 | 账号 | `root` / `root` |
 | Shell | `/bin/bash` |
 | 登录方式 | tty1 与串口均**自动登录 root** |
-| 网络 | 所有物理网卡自动 DHCP |
+| 网络 | 所有网卡自动 DHCP，常驻服务，支持热插拔与网线拔插 |
 | 串口 | x86/龙芯 `ttyS0`，ARM `ttyAMA0`，115200 |
 | 控制台语言 | 英文 |
 | 会话语言 | `LANG=zh_CN.UTF-8`，SSH 下中文完整可用 |
+
+网络由常驻服务 `linuxpe-net`（`/usr/local/sbin/linuxpe-net-dhcp`）管理，不是开机跑一次：每 3 秒扫一遍 `/sys/class/net`，
+网卡没有 IPv4 就 `ip link set up` 再起一个 `udhcpc`；载波消失（拔网线、拔 USB 网卡）就停掉该网卡的 `udhcpc` 并清掉旧地址，
+插回来自动重新申请。开机后才插上的 USB 网卡、驱动晚就绪的网卡都能自己拿到地址；
+`rc-service linuxpe-net status` 查状态，`dmesg | grep linuxpe-net` 看每次起停。
 
 开机后自动打印 CPU、内存、平台、磁盘、IP、网关、时区，任何时候敲 `sysinfo` 可重新打印。
 若打印时 DHCP 还没拿到地址，会留一个后台监视（最多 30 分钟）：地址一出现或发生变化，就把新的网络信息补打到当前终端，不用再手动敲 `sysinfo`。

@@ -151,28 +151,39 @@ mkdir -p "$R/etc/profile.d"
 cp "$REPO/config/sysinfo.sh" "$R/etc/profile.d/99-sysinfo.sh"
 chmod 755 "$R/etc/profile.d/99-sysinfo.sh"
 
-# --- 网络：lo + 所有物理网卡 DHCP -----------------------------------------
-mkdir -p "$R/etc/local.d"
+# --- 网络：lo + 所有网卡 DHCP（常驻服务，覆盖热插拔）---------------------
 cat > "$R/etc/network/interfaces" <<'EOF'
 auto lo
 iface lo inet loopback
 EOF
 
-cat > "$R/etc/local.d/net.start" <<'EOF'
-#!/bin/sh
-# 所有物理网卡尝试 DHCP，不写死网卡名（eth0 / ens3 / enp1s0 都可能）
-for i in /sys/class/net/*; do
-    n=${i##*/}
-    [ "$n" = "lo" ] && continue
-    ip link set "$n" up 2>/dev/null
-    udhcpc -i "$n" -b -s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
-done
-exit 0
+# 开机跑一次的 `local` 脚本管不到后插的 USB 网卡，改用常驻巡检服务
+mkdir -p "$R/usr/local/sbin"
+cp "$REPO/config/net-dhcp.sh" "$R/usr/local/sbin/linuxpe-net-dhcp"
+chmod 755 "$R/usr/local/sbin/linuxpe-net-dhcp"
+
+cat > "$R/etc/init.d/linuxpe-net" <<'EOF'
+#!/sbin/openrc-run
+
+description="Auto DHCP for every NIC, including hotplugged USB NICs"
+
+command="/usr/local/sbin/linuxpe-net-dhcp"
+command_background="yes"
+pidfile="/run/linuxpe-net-dhcp.pid"
+
+depend() {
+    need localmount
+    after mdev udev networking
+}
+
+start_pre() {
+    checkpath --directory --mode 0700 /run/linuxpe-net-dhcp
+}
 EOF
-chmod +x "$R/etc/local.d/net.start"
+chmod 755 "$R/etc/init.d/linuxpe-net"
 
 # --- 服务自启 -------------------------------------------------------------
-for svc in sshd networking local; do
+for svc in sshd networking linuxpe-net local; do
     chroot "$R" rc-update add "$svc" default 2>/dev/null || true
 done
 chroot "$R" rc-update del hwclock boot 2>/dev/null || true
