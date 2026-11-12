@@ -1,19 +1,16 @@
 # linuxpe GRUB 主题
 #
-# 纯色背景 + 单色文字，不依赖任何图片资源：介质上只有 theme.txt 和
+# 纯黑背景 + 单色文字，不依赖任何图片资源：只需要 theme.txt 和
 # unicode.pf2 字体（由 03-build-grub.sh 拷到 /grub 下）。
-# 用了主题之后，GRUB 不再显示版本号和底部那行
+# 不设 title-text / title-font：菜单上方不显示标题，只留条目。
+# 用了主题之后，GRUB 也不再显示版本号和底部那行
 # "Use the ↑ and ↓ keys to select which entry is highlighted" 提示。
 
-desktop-color: "#0e1116"
-
-title-text: "linuxpe"
-title-font: "Unifont Regular 16"
-title-color: "#8fb6e8"
+desktop-color: "#000000"
 
 + boot_menu {
     left = 16%
-    top = 26%
+    top = 30%
     width = 68%
     height = 50%
 
@@ -25,13 +22,15 @@ title-color: "#8fb6e8"
     item_spacing = 6
 }
 
+# 倒计时进度条：高度按屏高百分比算，6 在 1080p 上是 65px 的一条粗带，
+# 太抢眼。改 2（1080p 约 21px）+ 暗蓝灰，只留一条细线在走。
 + progress_bar {
     id = "__timeout__"
     left = 16%
-    top = 82%
+    top = 88%
     width = 68%
-    height = 6
-    fg_color = "#3f7fbf"
-    bg_color = "#1a1f27"
-    border_color = "#1a1f27"
+    height = 2
+    fg_color = "#2a3a4a"
+    bg_color = "#0c0c0c"
+    border_color = "#0c0c0c"
 }

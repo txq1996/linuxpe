@@ -100,7 +100,7 @@ EFI/BOOT/BOOTAA64.EFI         aarch64 的 GRUB（972K）
 EFI/BOOT/BOOTLOONGARCH64.EFI  loongarch64 的 GRUB（1.3M）
 grub.cfg                      三架构共用，按固件报告的 CPU 自动选目录
 grub/fonts/unicode.pf2        菜单字体
-grub/themes/linuxpe/theme.txt 菜单主题（深色纯色，不显示版本号/按键提示）
+grub/themes/linuxpe/theme.txt 菜单主题（纯黑、无标题，不显示版本号/按键提示）
 <arch>/kernel                 内核
 <arch>/initrd.img             完整根文件系统（155M / 124M / 78M）
 ```
@@ -130,14 +130,16 @@ sudo dd if=linuxpe-3.24.4-usb.img of=/dev/sdX bs=4M status=progress conv=fsync
 
 | 菜单项 | 行为 |
 |---|---|
-| `linuxpe Desktop - <arch>` | 进图形桌面（默认项，仅 `GUI=1` 构建的镜像） |
-| `linuxpe Command Line - <arch>` | tty1 直接给 root shell，不起 X |
+| `Linux PE Desktop - <arch>` | 进图形桌面（默认项，仅 `GUI=1` 构建的镜像） |
+| `Linux PE Command Line - <arch>` | tty1 直接给 root shell，不起 X |
 | `BIOS Setup` | 调用 UEFI `fwsetup` 重启进固件设置；OVMF 下先进 Boot Manager，再选 `EFI Firmware Setup` |
 | `Boot from local disk` / `Reboot` / `Power off` | 退出 GRUB 从本地盘启动 / 重启 / 关机 |
 
 桌面和命令行通过内核参数 `linuxpe.mode=desktop|console` 区分，`/usr/local/bin/linuxpe-gui` 读 `/proc/cmdline` 决定是起 X 还是 agetty。
 
-菜单是 `boot/theme/theme.txt` 定义的深色主题，只用纯色背景，不依赖图片。
+菜单是 `boot/theme/theme.txt` 定义的**纯黑**主题：不显示标题，只用纯色，
+不依赖图片；底部那条倒计时进度条是暗蓝灰细线（`height: 2`，按屏高百分比算，
+1080p 上约 21px），不抢菜单的视觉重心。
 
 **开机日志**：内核参数里没有 `quiet`，并带 `loglevel=7`，所以从 GRUB 交棒开始
 屏幕上一直有输出——内核解包 initrd、init 加载驱动、复制根文件系统到 RAM（每秒一个点）、
