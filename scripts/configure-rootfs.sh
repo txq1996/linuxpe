@@ -218,6 +218,17 @@ EOF
     esac
     chmod 755 "$R/root/.xinitrc"
 
+    # --- 触控板：改成 Windows 精密触控板的操作逻辑 ------------------------
+    # libinput 出厂默认把「轻触点击」关掉（必须用力按压），物理按压又按触控板
+    # 底部左右分区判键，和 Windows 的单指/两指习惯不一样。这段只匹配 udev
+    # 标记为 Touchpad 的设备，外接鼠标与轨迹球不受影响。
+    #
+    # 装到 /usr/share/X11/xorg.conf.d：Alpine 的 Xorg 以它为配置目录
+    # （Xorg.0.log: "Using system config directory"），实测 X 启动时会打印
+    # Applying InputClass "linuxpe touchpad" 及全部 Option，属性随之生效。
+    mkdir -p "$R/usr/share/X11/xorg.conf.d"
+    cp "$REPO/config/xorg/30-linuxpe-touchpad.conf" "$R/usr/share/X11/xorg.conf.d/"
+
     # --- 中文：字体裁剪与族名兜底 -----------------------------------------
     # font-noto-cjk 装了 4 个 ttc（Sans/Serif × Regular/Bold，合计 89M），
     # 只用得上 Regular 那一个：界面取里面的 Sans 面，终端取 Mono 面，
