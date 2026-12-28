@@ -254,7 +254,7 @@ sudo ALPINE_BRANCH=v3.25 make        # 固定分支，版本仍取该分支最�
 |---|---|---|
 | `ALPINE_BRANCH` | `latest-stable` | 版本线；解析后落成具体分支（`v3.24`），失败时退回 `v3.24` |
 | `ALPINE_VER` | 空（自动） | 指定后固定版本 |
-| `MIRROR` | 腾讯云 | 构建期下载 minirootfs、APKINDEX 与 apk 包 |
+| `MIRROR` | 腾讯云 | 构建期下载 minirootfs 与 apk 包 |
 | `FALLBACK_MIRROR` | 官方 CDN | 腾讯云不可达时的备用源 |
 | `APK_MIRROR` | 腾讯云 | 写入成品 `/etc/apk/repositories`，即镜像内 apk 的默认源 |
 
@@ -266,7 +266,7 @@ sudo MIRROR=https://dl-cdn.alpinelinux.org/alpine make
 
 ### 图形桌面镜像
 
-`GUI=1` 会额外安装 Xorg + eudev，并按 `DESKTOP` 选择桌面（默认 `fluxbox`，可选 `xfce`）。
+`GUI=1` 会额外安装 Xorg + eudev，并使用 XFCE 桌面（`DESKTOP` 默认 `xfce`）。
 tty1 开机直接进入桌面，tty2 保留 root shell，串口行为不变；默认构建不受影响。
 包清单为 `config/packages-gui.txt`（公共 X 栈）与 `config/packages-gui-<desktop>.txt`。
 
@@ -301,7 +301,7 @@ sudo ./scripts/04-build-iso.sh x86_64     # dist/linuxpe-<ver>-x86_64.iso
 `04-build-iso.sh all` 生成三合一 ISO。
 
 Xorg 的 libinput 仅识别 udev 的枚举结果，而 linuxpe 默认只有 mdev；`linuxpe-gui` 会先启动
-`udevd` 并执行 `udevadm trigger`，再启动 `startx`。fluxbox 的右键菜单中包含 Terminal。
+`udevd` 并执行 `udevadm trigger`，再启动 `startx` 进入 XFCE 桌面。
 
 ### 自动发布
 

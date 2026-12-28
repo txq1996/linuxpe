@@ -58,10 +58,11 @@ switch_root 释放，占用不会翻倍。代价是启动时多一次约 266 M �
 
 **根因**：apk 3.0 的单流下载器在该镜像上表现不佳，与网络无关。
 
-**处理**：绕过 apk 下载器——先以 `apk add --simulate` 取得完整的包名与版本列表，解析
-APKINDEX 得到 main / community 归属，用 `xargs -P 16 curl -O` 并行下载至本地目录，
-最后以 `apk add --no-network /本地目录/*.apk` 离线安装。
-实现见 `scripts/lib.sh` 的 `fetch_packages()`。
+**处理**：在 chroot 内直接 `apk add $PKGS` 安装，构建期使用 `MIRROR`（失败时退回
+`FALLBACK_MIRROR`），安装完成后把 `/etc/apk/repositories` 写回 `APK_MIRROR`。
+此前「`apk add --simulate` 解析 → 并行 curl 下载 → 本地离线安装」的绕行方案已移除：
+Alpine 3.25 的 apk 会拒绝安装非仓库来源的本地包（`You tried to add a non-repository
+package to system`），导致所有目标包都未安装。
 
 ---
 

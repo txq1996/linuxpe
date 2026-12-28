@@ -7,7 +7,7 @@ R=${1:?}; ARCH=${2:?}
 HOST=${HOST:-linux}
 ROOT_PASS=${ROOT_PASS:-root}
 GUI=${GUI:-0}          # GUI=1: tty1 直接进超轻量 X 桌面（见 config/packages-gui*.txt）
-DESKTOP=${DESKTOP:-fluxbox}
+DESKTOP=${DESKTOP:-xfce}
 
 mount --bind /dev "$R/dev" 2>/dev/null || true
 mount -t proc proc "$R/proc" 2>/dev/null || true
@@ -120,27 +120,6 @@ EOF
     chmod 755 "$R/usr/local/bin/linuxpe-gui"
 
     case "$DESKTOP" in
-        fluxbox)
-            cat > "$R/root/.xinitrc" <<'EOF'
-#!/bin/sh
-# 关闭 X 服务端内建的屏保与 DPMS：维护盘不允许自行变黑或关屏
-xset s off 2>/dev/null
-xset -dpms 2>/dev/null
-xset s noblank 2>/dev/null
-fbsetroot -solid '#2e3440' 2>/dev/null
-xterm -fa 'DejaVu Sans Mono' -fs 11 -bg '#1e1e1e' -fg '#dcdcdc' &
-exec fluxbox
-EOF
-            mkdir -p "$R/root/.fluxbox"
-            cat > "$R/root/.fluxbox/menu" <<'EOF'
-[begin] (linuxpe)
-  [exec] (Terminal) {xterm}
-  [exec] (Restart Fluxbox) {fluxbox -restart}
-  [separator]
-  [exit] (Exit)
-[end]
-EOF
-            ;;
         xfce)
             cat > "$R/root/.xinitrc" <<'EOF'
 #!/bin/sh

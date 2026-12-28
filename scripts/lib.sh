@@ -58,43 +58,6 @@ die()  { printf '\033[1;31m err\033[0m %s\n' "$*" >&2; exit 1; }
 
 need_root() { [ "$(id -u)" = 0 ] || die "需要 root，请用 sudo 运行"; }
 
-# apk 自带下载器在大包上速率极低（实测 146M 内核包只有几十 KB/s），
-# 因此不用 apk 下载，改为解析 APKINDEX 后用 curl 并行抓取。
-fetch_packages() {
-    local arch=$1 list=$2 dest=$3 jobs=${4:-16}
-    local base="$MIRROR/$ALPINE_BRANCH"
-    mkdir -p "$dest" /tmp/lp-idx
-
-    for r in main community; do
-        [ -f "/tmp/lp-idx/$r.tgz" ] && [ "$(stat -c %Y "/tmp/lp-idx/$r.tgz")" -gt $(( $(date +%s) - 86400 )) ] || {
-            curl -sL --max-time 90 -o "/tmp/lp-idx/$r.tgz" "$base/$r/$arch/APKINDEX.tar.gz" \
-                || curl -sL --max-time 90 -o "/tmp/lp-idx/$r.tgz" "$FALLBACK_MIRROR/$ALPINE_BRANCH/$r/$arch/APKINDEX.tar.gz"
-        }
-        rm -rf "/tmp/lp-idx/$r"; mkdir -p "/tmp/lp-idx/$r"
-        tar -xzf "/tmp/lp-idx/$r.tgz" -C "/tmp/lp-idx/$r" 2>/dev/null
-        awk -F: '/^P:/{p=$2} /^V:/{print p" "$2}' "/tmp/lp-idx/$r/APKINDEX" \
-            > "/tmp/lp-idx/$arch-$r.map"
-    done
-
-    : > "/tmp/lp-urls-$arch.txt"
-    local missing=0 n v repo f
-    while read -r n v; do
-        [ -z "$n" ] && continue
-        if grep -qx "$n $v" "/tmp/lp-idx/$arch-main.map"; then repo=main
-        elif grep -qx "$n $v" "/tmp/lp-idx/$arch-community.map"; then repo=community
-        else echo "$n $v" >> "/tmp/lp-missing-$arch.txt"; missing=$((missing + 1)); continue; fi
-        f="$n-$v.apk"
-        [ -f "$dest/$f" ] && continue
-        echo "$base/$repo/$arch/$f" >> "/tmp/lp-urls-$arch.txt"
-    done < "$list"
-
-    [ -s "/tmp/lp-urls-$arch.txt" ] && \
-        ( cd "$dest" && xargs -a "/tmp/lp-urls-$arch.txt" -P "$jobs" -n 1 curl -sL --max-time 300 -O )
-
-    [ "$missing" -gt 0 ] && warn "$arch 有 $missing 个包在索引里找不到（见 /tmp/lp-missing-$arch.txt）"
-    ok "$arch 本地包 $(ls -1 "$dest" | wc -l) 个，$(du -sh "$dest" | cut -f1)"
-}
-
 # 解析版本：默认按 latest-stable 取当前稳定分支的最新正式版，并把分支落成具
 # 体值（v3.24），因为镜像内的 /etc/apk/repositories 必须写死分支——写成
 # latest-stable 会在下个大版本发布后与已安装的包错配。

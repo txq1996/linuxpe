@@ -1,5 +1,5 @@
 #!/bin/bash
-# 01 — 构建某个架构的 rootfs（下载 minirootfs、并行抓包、离线安装、系统配置）
+# 01 — 构建某个架构的 rootfs（下载 minirootfs、直接安装软件包、系统配置）
 # 用法: sudo ./scripts/01-build-rootfs.sh <arch>
 source "$(dirname "$0")/lib.sh"
 
@@ -7,7 +7,7 @@ ARCH=${1:?用法: $0 <arch>}
 need_root
 
 R="$WORK/build/$ARCH"
-mkdir -p "$WORK/dl" "$WORK/repo/$ARCH" "$R"
+mkdir -p "$WORK/dl" "$R"
 
 TARBALL="$WORK/dl/alpine-minirootfs-$ALPINE_VER-$ARCH.tar.gz"
 # 用 -s 而非 -f：上次中断留下的空文件不该被当作有效缓存
@@ -25,17 +25,27 @@ mep "解包到 $R"
 rm -rf "$R"; mkdir -p "$R"
 tar -xzf "$TARBALL" -C "$R"
 cp /etc/resolv.conf "$R/etc/resolv.conf"
-# 镜像内的 apk 源（APK_MIRROR，默认腾讯云），与构建期下载源 MIRROR 相互独立
-printf '%s\n%s\n' "$APK_MIRROR/$ALPINE_BRANCH/main" "$APK_MIRROR/$ALPINE_BRANCH/community" \
-    > "$R/etc/apk/repositories"
+# 构建期用 MIRROR（可用备用源兜底）直接 apk add 安装；
+# 安装完成后再把镜像内 /etc/apk/repositories 写回 APK_MIRROR。
+set_repos() {
+    printf '%s\n%s\n' "$1/$ALPINE_BRANCH/main" "$1/$ALPINE_BRANCH/community" \
+        > "$R/etc/apk/repositories"
+}
+set_repos "$MIRROR"
 
 mep "更新索引"
-chroot "$R" /sbin/apk update 2>&1 | tail -1
+if ! chroot "$R" /sbin/apk update >/tmp/lp-update-$ARCH.log 2>&1; then
+    warn "主源 $MIRROR 更新索引失败，改用备用源 $FALLBACK_MIRROR"
+    set_repos "$FALLBACK_MIRROR"
+    chroot "$R" /sbin/apk update 2>&1 | tail -1
+else
+    tail -1 /tmp/lp-update-$ARCH.log
+fi
 
 PKGS=$(grep -vE '^\s*(#|$)' "$REPO/config/packages.txt" | tr '\n' ' ')
-# GUI=1 时叠加超轻量 X 桌面，默认构建不受影响
+# GUI=1 时叠加 XFCE 桌面（默认 xfce），默认构建不受影响
 if [ "${GUI:-0}" = 1 ]; then
-    DESKTOP=${DESKTOP:-fluxbox}
+    DESKTOP=${DESKTOP:-xfce}
     GUI_PKGS="$REPO/config/packages-gui-$DESKTOP.txt"
     [ -f "$GUI_PKGS" ] || die "未知桌面 DESKTOP=$DESKTOP（可用: $(ls "$REPO"/config/packages-gui-*.txt | sed 's/.*packages-gui-//; s/\.txt//' | tr '\n' ' ')）"
     PKGS="$PKGS $(grep -vE '^\s*(#|$)' "$REPO/config/packages-gui.txt" | tr '\n' ' ')"
@@ -47,31 +57,28 @@ chroot "$R" /sbin/apk add --simulate $PKGS 2>&1 \
     | sed -n 's/.*Installing \([^ ]*\) (\(.*\)).*/\1 \2/p' > "/tmp/lp-pkg-$ARCH.txt"
 ok "需要 $(wc -l < "/tmp/lp-pkg-$ARCH.txt") 个包"
 
-fetch_packages "$ARCH" "/tmp/lp-pkg-$ARCH.txt" "$WORK/repo/$ARCH"
-
-mep "离线安装到 rootfs"
-# 只安装本次解析出的包：repo 缓存里可能残留旧版本/已从 packages.txt 移除的包，
-# 直接 cp *.apk 会把它们一起装进 rootfs。
-rm -rf "$R/tmp/repo" "$R/tmp/repo-noscripts"
-mkdir -p "$R/tmp/repo" "$R/tmp/repo-noscripts"
-while read -r n v; do
-    [ -z "$n" ] && continue
-    [ -f "$WORK/repo/$ARCH/$n-$v.apk" ] || die "缓存缺少 $n $v ($ARCH)"
-    case "$n" in
-        grub|grub-efi|grub-bios) cp "$WORK/repo/$ARCH/$n-$v.apk" "$R/tmp/repo-noscripts/" ;;
-        *) cp "$WORK/repo/$ARCH/$n-$v.apk" "$R/tmp/repo/" ;;
-    esac
-done < "/tmp/lp-pkg-$ARCH.txt"
-chroot "$R" /bin/sh -c "cd /tmp/repo && apk add --no-network --no-progress /tmp/repo/*.apk" \
-    > "/tmp/lp-install-$ARCH.log" 2>&1 || true
-
 # grub 的 trigger 会跑 grub-probe，chroot 里没有块设备必然失败；apk 会把 grub
 # 记成 broken，之后在 PE 里每次 apk 操作都固定报一行 "1 error"，apk fix 也会
 # 一直想把 grub 重装。所以 grub 单独装，跳过它的脚本（EFI 由 03 用 grub-mkimage
 # 生成，运行期用不到这些 trigger）。
-chroot "$R" /bin/sh -c "cd /tmp/repo-noscripts && apk add --scripts=no --no-network --no-progress /tmp/repo-noscripts/*.apk" \
-    >> "/tmp/lp-install-$ARCH.log" 2>&1 || true
+GRUB_PKGS=""
+INSTALL_PKGS=""
+for p in $PKGS; do
+    case "$p" in
+        grub|grub-efi|grub-bios) GRUB_PKGS="$GRUB_PKGS $p" ;;
+        *) INSTALL_PKGS="$INSTALL_PKGS $p" ;;
+    esac
+done
+
+mep "安装到 rootfs"
 LOG="/tmp/lp-install-$ARCH.log"
+: > "$LOG"
+# shellcheck disable=SC2086
+chroot "$R" /sbin/apk add --no-progress $INSTALL_PKGS >> "$LOG" 2>&1 || true
+if [ -n "$GRUB_PKGS" ]; then
+    # shellcheck disable=SC2086
+    chroot "$R" /sbin/apk add --scripts=no --no-progress $GRUB_PKGS >> "$LOG" 2>&1 || true
+fi
 DB="$R/lib/apk/db/installed"
 # 跨架构 chroot 下 post-install / trigger 常因模拟器差异失败（mkinitfs、
 # fontconfig、gtk-update-icon-cache、udevadm 等），apk 会在末尾汇总成
@@ -93,15 +100,10 @@ if grep -qiE '^ERROR:|[0-9]+ errors;' "$LOG"; then
     grep -inE '^ERROR:|[0-9]+ errors;|\.trigger|not found' "$LOG" | head -20
 fi
 ok "apk 已安装 $(awk -F: '/^P:/{n++} END{print n+0}' "$DB") 个包"
-rm -rf "$R/tmp/repo" "$R/tmp/repo-noscripts" "$R/var/cache/apk"/*
 
-# apk add <本地.apk> 会把 "名字><校验和" 写进 world，而那些 .apk 装完就删了，
-# 之后在 PE 里每次 apk 操作都会因为找不到对应文件默默记一次 "1 error"。
-# 按 packages.txt 的显式清单重写成普通名字。
-: > "$R/etc/apk/world"
-for p in $(printf '%s\n' $PKGS | sort -u); do
-    printf '%s\n\n' "$p" >> "$R/etc/apk/world"
-done
+# 成品内 apk 源写回 APK_MIRROR（与构建期 MIRROR 相互独立）
+set_repos "$APK_MIRROR"
+rm -rf "$R/var/cache/apk"/*
 
 mep "系统配置"
 bash "$REPO/scripts/configure-rootfs.sh" "$R" "$ARCH"

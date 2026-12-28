@@ -1,5 +1,5 @@
 # 超轻量 X 桌面公共依赖 —— 仅 GUI=1 时叠加到 packages.txt
-# 具体桌面见 config/packages-gui-<desktop>.txt（默认 fluxbox）
+# 具体桌面见 config/packages-gui-<desktop>.txt（默认 xfce）
 
 # X 服务器与输入
 xorg-server
