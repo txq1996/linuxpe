@@ -131,6 +131,9 @@ cleanup_cache
 rmdir "$R/etc/apk/cache" 2>/dev/null || true
 rm -rf "$R/var/cache/apk"/*
 
+mep "安装预置工具"
+bash "$REPO/scripts/install-tools.sh" "$R" "$ARCH"
+
 mep "系统配置"
 bash "$REPO/scripts/configure-rootfs.sh" "$R" "$ARCH"
 

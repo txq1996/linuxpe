@@ -1,0 +1,7 @@
+# 额外预装工具列表（每行一条，字段用 | 分隔，# 开头为注释）
+# 名称|GitHub仓库|Release资产模板|安装到 /usr/local/bin 的文件|桌面快捷方式文件名
+#
+# 资产模板中的 {arch} 会按目标架构替换为：x86_64→amd64、aarch64→arm64、loongarch64→loongarch64。
+# 桌面快捷方式模板放在 config/tools/<文件名>，仅 GUI=1 时安装到桌面与应用菜单；留空则不创建。
+# 若 Release 中带 SHA256SUMS 会自动校验对应文件。
+dimg|txq1996/DImg|dimg-linux-{arch}.tar.gz|dimg dimg-gui|dimg.desktop

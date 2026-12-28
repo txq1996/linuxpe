@@ -182,7 +182,7 @@ linux /x86_64/kernel ... loglevel=7 linuxpe.mode=desktop linuxpe.script=http://1
 
 ```bash
 sudo apt install qemu-user-static xorriso mtools dosfstools parted gdisk \
-                 zstd cpio curl openssl file
+                 zstd cpio curl openssl file jq
 ```
 
 必须使用 `qemu-user-static`：其 binfmt 指向静态的 `*-binfmt-P` 包装，chroot 进入
@@ -307,6 +307,24 @@ sudo ./scripts/04-build-iso.sh x86_64     # dist/linuxpe-<ver>-x86_64.iso
 
 Xorg 的 libinput 仅识别 udev 的枚举结果，而 linuxpe 默认只有 mdev；`linuxpe-gui` 会先启动
 `udevd` 并执行 `udevadm trigger`，再启动 `startx` 进入 XFCE 桌面。
+
+### 预装外部工具
+
+`config/tools.txt` 声明需要随镜像预装的工具（每行：`名称|GitHub仓库|Release 资产模板|安装到 /usr/local/bin 的文件|桌面快捷方式文件名`），
+构建时由 `scripts/install-tools.sh` 按当前架构获取各仓库的 `latest` Release，校验 `SHA256SUMS`
+（若发布包提供）后安装；`GUI=1` 时按 `config/tools/<文件名>` 创建桌面快捷方式并登记到应用菜单。
+下载包缓存在 `$WORK/dl/tools/<名称>/`，校验值一致时不会重复下载。后续新增同类工具只需在
+`config/tools.txt` 加一行并放入对应的桌面快捷方式模板。
+
+当前预装 DImg（`https://github.com/txq1996/DImg`，`dimg-linux-<arch>.tar.gz`，x86_64 → amd64、
+aarch64 → arm64、loongarch64 → loongarch64）：安装 `dimg` 与 `dimg-gui` 到 `/usr/local/bin/`，
+`LICENSE` 放入 `/usr/share/licenses/dimg/`；桌面快捷方式 `/root/Desktop/dimg.desktop` 名称为
+`dimg`，执行 `/usr/local/bin/dimg-gui`。
+
+DImg 仓库目前为私有，需要提供可读取 Release 的 GitHub token：GitHub Actions 需在仓库 Secrets
+中配置 `TOOLS_TOKEN`（兼容 `DIMG_TOKEN`），本地构建可设置 `TOOLS_TOKEN`（或 `GH_TOKEN` /
+`GITHUB_TOKEN`）；本地未配置 token 时会给出警告并跳过该工具，CI 中则直接报错。仓库公开后无需
+token。
 
 ### 自动发布
 

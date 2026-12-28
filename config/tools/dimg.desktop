@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=dimg
+Comment=Disk image backup and restore
+Exec=/usr/local/bin/dimg-gui
+Icon=drive-harddisk
+Terminal=false
+Categories=Utility;
