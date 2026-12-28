@@ -273,23 +273,8 @@ EOF
         rm -f "$f"
     done
 
-    # --- 去掉 GL 栈（约 224M）---------------------------------------------
-    # xorg-server 硬依赖 mesa-egl，会连带装入 libgallium（42M）与 llvm22-libs
-    # （182M，libgallium 直接链接其符号）。这套桌面只用 X11 2D（pixman），
-    # 不需要 GL。
-    #
-    # 必须整条链一起删：若只删 libgallium/libLLVM 而留下 libGL.so.1，会得到
-    # 一个符号全部无法解析的 libGL。libepoxy 打开它即失败，xfwm4 因此起不来
-    # （Alpine 的 XFCE 4.20 还经 libglycin 加载窗口图标，同一路径），表现为
-    # 会话里只有 xfce4-session、没有窗口管理器，且首屏黑屏被拖到约两分钟。
-    rm -f "$R"/usr/lib/libLLVM.so.* "$R"/usr/lib/libgallium-*.so 2>/dev/null
-    rm -rf "$R"/usr/lib/dri
-    # spirv-tools 只是 mesa 的调试工具
-    rm -f "$R"/usr/bin/spirv-*
-    # GL/EGL 用户态入口一并移除，让 dlopen 干净失败并回退软件渲染
-    rm -f "$R"/usr/lib/libGL.so.* "$R"/usr/lib/libGLX.so.* "$R"/usr/lib/libGLdispatch.so.* \
-          "$R"/usr/lib/libEGL.so.* "$R"/usr/lib/libGLESv2.so.* "$R"/usr/lib/libOpenGL.so.* \
-          "$R"/usr/lib/xorg/modules/extensions/libglx.so 2>/dev/null
+    # GL/Mesa 栈完整保留：用户软件需要 OpenGL / EGL / GLES 与 llvm 运行时，
+    # 不再裁剪 libgallium / libLLVM / dri / libGL 等库。
 
     ok "GUI=1: tty1 进 $DESKTOP，tty2 为 root shell"
 fi

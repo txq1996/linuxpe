@@ -33,11 +33,35 @@ set_repos() {
 }
 set_repos "$MIRROR"
 
+# 包缓存：apk 下载的 .apk 与索引放在 $WORK/cache/apk，重复构建复用，不再重下
+CACHE="$WORK/cache/apk"
+mkdir -p "$CACHE" "$R/etc/apk/cache"
+CACHE_MOUNTED=0
+cleanup_cache() {
+    if [ "$CACHE_MOUNTED" = 1 ]; then
+        umount "$R/etc/apk/cache" 2>/dev/null || true
+        CACHE_MOUNTED=0
+    fi
+}
+trap cleanup_cache EXIT
+if mount --bind "$CACHE" "$R/etc/apk/cache" 2>/dev/null; then
+    CACHE_MOUNTED=1
+else
+    warn "无法挂载 apk 缓存目录 $CACHE，本次会重新下载软件包"
+fi
+apk_build() {
+    if [ "$CACHE_MOUNTED" = 1 ]; then
+        chroot "$R" /sbin/apk --cache-dir /etc/apk/cache "$@"
+    else
+        chroot "$R" /sbin/apk "$@"
+    fi
+}
+
 mep "更新索引"
-if ! chroot "$R" /sbin/apk update >/tmp/lp-update-$ARCH.log 2>&1; then
+if ! apk_build update >/tmp/lp-update-$ARCH.log 2>&1; then
     warn "主源 $MIRROR 更新索引失败，改用备用源 $FALLBACK_MIRROR"
     set_repos "$FALLBACK_MIRROR"
-    chroot "$R" /sbin/apk update 2>&1 | tail -1
+    apk_build update 2>&1 | tail -1
 else
     tail -1 /tmp/lp-update-$ARCH.log
 fi
@@ -53,7 +77,7 @@ if [ "${GUI:-0}" = 1 ]; then
 fi
 mep "解析依赖"
 # shellcheck disable=SC2086
-chroot "$R" /sbin/apk add --simulate $PKGS 2>&1 \
+apk_build add --simulate $PKGS 2>&1 \
     | sed -n 's/.*Installing \([^ ]*\) (\(.*\)).*/\1 \2/p' > "/tmp/lp-pkg-$ARCH.txt"
 ok "需要 $(wc -l < "/tmp/lp-pkg-$ARCH.txt") 个包"
 
@@ -74,10 +98,10 @@ mep "安装到 rootfs"
 LOG="/tmp/lp-install-$ARCH.log"
 : > "$LOG"
 # shellcheck disable=SC2086
-chroot "$R" /sbin/apk add --no-progress $INSTALL_PKGS >> "$LOG" 2>&1 || true
+apk_build add --cache-packages --no-progress $INSTALL_PKGS >> "$LOG" 2>&1 || true
 if [ -n "$GRUB_PKGS" ]; then
     # shellcheck disable=SC2086
-    chroot "$R" /sbin/apk add --scripts=no --no-progress $GRUB_PKGS >> "$LOG" 2>&1 || true
+    apk_build add --cache-packages --scripts=no --no-progress $GRUB_PKGS >> "$LOG" 2>&1 || true
 fi
 DB="$R/lib/apk/db/installed"
 # 跨架构 chroot 下 post-install / trigger 常因模拟器差异失败（mkinitfs、
@@ -103,6 +127,8 @@ ok "apk 已安装 $(awk -F: '/^P:/{n++} END{print n+0}' "$DB") 个包"
 
 # 成品内 apk 源写回 APK_MIRROR（与构建期 MIRROR 相互独立）
 set_repos "$APK_MIRROR"
+cleanup_cache
+rmdir "$R/etc/apk/cache" 2>/dev/null || true
 rm -rf "$R/var/cache/apk"/*
 
 mep "系统配置"

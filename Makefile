@@ -56,7 +56,7 @@ clean:
 	rm -rf $(WORK)/build $(WORK)/out
 
 distclean: clean
-	rm -rf $(WORK)/repo $(WORK)/dl dist
+	rm -rf $(WORK)/repo $(WORK)/dl $(WORK)/cache dist
 
 help:
 	@echo "目标: all rootfs initrd grub iso usb one clean distclean"

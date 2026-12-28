@@ -221,14 +221,12 @@ musl 没有 glibc 的 locale 数据库，但其 gettext 会解析 `LANG=zh_CN.UT
 由于本镜像用 OpenRC、没有 logind，合盖事件不会由登录管理器接管，`logind-handle-lid-switch`
 置 false 属防御性设置。console 模式下没有电源管理器，仅靠 `consoleblank=0` 即可。
 
-## 精简 GL 栈
+## 保留完整 GL 栈
 
-`xorg-server` 硬依赖 `mesa-egl`，会连带装入 `libgallium`（42 MiB）与
-`llvm22-libs`（182 MiB）。桌面只使用 X11 2D（pixman），不需要 GL，因此构建时
-删除整条 GL 链以节省约 224 MiB 解包体积。
-
-关键是**整条链一起删**：libgallium 硬链接 libLLVM，而 `libGL.so.1` 的符号全部
-来自 libgallium。只删大文件、留下 `libGL.so.1`，会得到一个无法加载的残库，
-导致 xfwm4 起不来（详见 `docs/troubleshooting.md` 第 16 条）。因此除大文件外，
-还需移除 `libGL` / `libGLX` / `libEGL` / `libGLESv2` / `libOpenGL` 与 Xorg 的
-`libglx.so`，让上层 `dlopen` 干净失败并回退软件渲染。
+`xorg-server` 硬依赖 `mesa-egl`，会连带装入 `libgallium` 与 LLVM 运行时。早期版本为缩减
+体积曾在 `GUI=1` 构建时删除整条 GL 链（`libgallium` / `libLLVM` / `dri` / `libGL` 等）；
+现在用户软件需要 OpenGL / EGL / GLES 与 DRI，因此 `configure-rootfs.sh` 不再裁剪，
+镜像完整保留 `packages-gui.txt` 中的 `mesa`、`mesa-gl`、`mesa-egl`、`mesa-gles`、
+`mesa-dri-gallium` 及 `llvm22-libs`（Alpine 3.25 的 mesa 另依赖 `llvm23-libs`，由 apk
+自动解析装入），Xorg 的 `libglx.so` 与 `dri` 驱动也照常保留。历史上的误删故障见
+`docs/troubleshooting.md` 第 16 条。

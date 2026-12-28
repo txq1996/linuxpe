@@ -269,11 +269,15 @@ xfce4-session 反复等待/重试窗口管理器，把首屏时间拖到两分�
 只留前者依旧加载失败。要么整条 GL 链全留（+224 MiB 解包 / 约 65 MiB 压缩包），
 要么全删。
 
-**处理**（本项目采用后者，保持精简）：删除 `libgallium` / `libLLVM` / `dri` /
+**当时处理**（历史方案，现已不再裁剪）：删除 `libgallium` / `libLLVM` / `dri` /
 `spirv-*` 的同时，把 GL 用户态入口一并移除——`libGL.so.*`、`libGLX.so.*`、
 `libGLdispatch.so.*`、`libEGL.so.*`、`libGLESv2.so.*`、`libOpenGL.so.*` 与
 Xorg 的 `extensions/libglx.so`。这样 `dlopen` 会干净地失败并回退到 X11 软件
 渲染，而不是加载一个坏掉的库。
+
+**当前状态**：用户软件需要完整的 OpenGL / EGL / GLES 与 DRI 驱动，构建不再删除 GL 栈，
+`configure-rootfs.sh` 中已移除上述裁剪逻辑，`packages-gui.txt` 显式保留 `mesa` /
+`mesa-gl` / `mesa-egl` / `mesa-gles` / `mesa-dri-gallium` / `llvm22-libs`。
 
 **验证**（2026-11-12，Alpine 3.24.4 / mesa 26.1.6，QEMU + OVMF）：修复后
 `xfwm4`、`xfce4-panel`、`xfdesktop`、`xfce4-power-manager` 均在开机约 55 秒内

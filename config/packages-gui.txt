@@ -13,6 +13,14 @@ xrandr
 # 维护盘不允许自动黑屏或关屏
 xset
 
+# Mesa / OpenGL / EGL / GLES 运行时与 DRI 驱动（用户软件需要完整 GL 栈）
+mesa
+mesa-gl
+mesa-egl
+mesa-gles
+mesa-dri-gallium
+llvm22-libs
+
 # 字体（Xft 至少要有一套 TTF）
 font-dejavu
 font-misc-misc

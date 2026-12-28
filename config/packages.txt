@@ -96,6 +96,7 @@ lvm2
 mdadm
 cryptsetup
 partclone
+ntfs-3g
 smartmontools
 nvme-cli
 

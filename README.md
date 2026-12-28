@@ -264,6 +264,10 @@ sudo ALPINE_BRANCH=v3.25 make        # 固定分支，版本仍取该分支最�
 sudo MIRROR=https://dl-cdn.alpinelinux.org/alpine make
 ```
 
+构建缓存位于 `$WORK` 内：`dl/` 缓存 minirootfs，`.alpine-version` 缓存 6 小时内的
+Alpine 版本解析结果，`cache/apk/` 缓存 apk 下载的软件包与索引，重复构建不会重新下载
+已缓存且版本未变的包（`make distclean` 会一并清掉这些缓存）。
+
 ### 图形桌面镜像
 
 `GUI=1` 会额外安装 Xorg + eudev，并使用 XFCE 桌面（`DESKTOP` 默认 `xfce`）。
@@ -271,8 +275,9 @@ tty1 开机直接进入桌面，tty2 保留 root shell，串口行为不变；�
 包清单为 `config/packages-gui.txt`（公共 X 栈）与 `config/packages-gui-<desktop>.txt`。
 
 `xfce` 为精简套件，不安装 `xfce4` 元包与 `tumbler`——元包会经 libgepub 引入 webkit2gtk，
-体积由约 63 MB 增至 365 MB。镜像内亦不保留 GL 栈（`libgallium` / `libLLVM` 及
-GL/EGL 入口整体移除，约省 224 MiB 解包体积），X11 使用 2D 软件渲染，详见 `docs/design.md`。
+体积由约 63 MB 增至 365 MB。镜像保留完整的 Mesa / GL 栈（`mesa`、`mesa-gl`、`mesa-egl`、
+`mesa-gles`、`mesa-dri-gallium` 与 LLVM 运行时），供需要 OpenGL / EGL / GLES 的用户软件
+使用；公共包清单亦包含 `xorg-server` 与 `ntfs-3g`。
 
 界面预置项（`config/xfce/`，构建时直接写入 rootfs 的 xfconf）：
 
