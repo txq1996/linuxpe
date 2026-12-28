@@ -225,8 +225,7 @@ musl 没有 glibc 的 locale 数据库，但其 gettext 会解析 `LANG=zh_CN.UT
 
 `xorg-server` 硬依赖 `mesa-egl`，会连带装入 `libgallium` 与 LLVM 运行时。早期版本为缩减
 体积曾在 `GUI=1` 构建时删除整条 GL 链（`libgallium` / `libLLVM` / `dri` / `libGL` 等）；
-现在用户软件需要 OpenGL / EGL / GLES 与 DRI，因此 `configure-rootfs.sh` 不再裁剪，
-镜像完整保留 `packages-gui.txt` 中的 `mesa`、`mesa-gl`、`mesa-egl`、`mesa-gles`、
-`mesa-dri-gallium` 及 `llvm22-libs`（Alpine 3.25 的 mesa 另依赖 `llvm23-libs`，由 apk
-自动解析装入），Xorg 的 `libglx.so` 与 `dri` 驱动也照常保留。历史上的误删故障见
-`docs/troubleshooting.md` 第 16 条。
+现在 `configure-rootfs.sh` 不再裁剪，保留 `xorg-server` 依赖自动装入的 Mesa / GL 运行库
+（`mesa`、`mesa-gl`、`mesa-egl`、`mesa-gles` 与 `llvm23-libs`），Xorg 的 `libglx.so` 与
+`dri` 驱动也照常保留。`packages-gui.txt` 不再显式列出 mesa 系列与 `llvm22-libs` /
+`mesa-dri-gallium`。历史上的误删故障见 `docs/troubleshooting.md` 第 16 条。

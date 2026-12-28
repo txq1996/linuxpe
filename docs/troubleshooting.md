@@ -275,9 +275,9 @@ xfce4-session 反复等待/重试窗口管理器，把首屏时间拖到两分�
 Xorg 的 `extensions/libglx.so`。这样 `dlopen` 会干净地失败并回退到 X11 软件
 渲染，而不是加载一个坏掉的库。
 
-**当前状态**：用户软件需要完整的 OpenGL / EGL / GLES 与 DRI 驱动，构建不再删除 GL 栈，
-`configure-rootfs.sh` 中已移除上述裁剪逻辑，`packages-gui.txt` 显式保留 `mesa` /
-`mesa-gl` / `mesa-egl` / `mesa-gles` / `mesa-dri-gallium` / `llvm22-libs`。
+**当前状态**：`configure-rootfs.sh` 中已移除上述裁剪逻辑，GL 栈按 `xorg-server` 的依赖
+自动装入并完整保留；`packages-gui.txt` 不再显式添加 `mesa` / `mesa-gl` / `mesa-egl` /
+`mesa-gles` / `mesa-dri-gallium` / `llvm22-libs`。
 
 **验证**（2026-11-12，Alpine 3.24.4 / mesa 26.1.6，QEMU + OVMF）：修复后
 `xfwm4`、`xfce4-panel`、`xfdesktop`、`xfce4-power-manager` 均在开机约 55 秒内

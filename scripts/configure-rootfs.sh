@@ -273,8 +273,7 @@ EOF
         rm -f "$f"
     done
 
-    # GL/Mesa 栈完整保留：用户软件需要 OpenGL / EGL / GLES 与 llvm 运行时，
-    # 不再裁剪 libgallium / libLLVM / dri / libGL 等库。
+    # GL/Mesa 栈不再裁剪：xorg-server 依赖自动装入 mesa / libgallium / libLLVM / dri / libGL。
 
     ok "GUI=1: tty1 进 $DESKTOP，tty2 为 root shell"
 fi

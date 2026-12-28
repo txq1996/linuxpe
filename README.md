@@ -275,9 +275,9 @@ tty1 开机直接进入桌面，tty2 保留 root shell，串口行为不变；�
 包清单为 `config/packages-gui.txt`（公共 X 栈）与 `config/packages-gui-<desktop>.txt`。
 
 `xfce` 为精简套件，不安装 `xfce4` 元包与 `tumbler`——元包会经 libgepub 引入 webkit2gtk，
-体积由约 63 MB 增至 365 MB。镜像保留完整的 Mesa / GL 栈（`mesa`、`mesa-gl`、`mesa-egl`、
-`mesa-gles`、`mesa-dri-gallium` 与 LLVM 运行时），供需要 OpenGL / EGL / GLES 的用户软件
-使用；公共包清单亦包含 `xorg-server` 与 `ntfs-3g`。
+体积由约 63 MB 增至 365 MB。Mesa / GL 运行库由 `xorg-server` 的依赖自动装入且不再裁剪
+（`mesa`、`mesa-gl`、`mesa-egl`、`mesa-gles` 与 `llvm23-libs`），公共包清单包含
+`xorg-server` 与 `ntfs-3g`。
 
 界面预置项（`config/xfce/`，构建时直接写入 rootfs 的 xfconf）：
 
