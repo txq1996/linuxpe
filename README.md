@@ -323,7 +323,7 @@ Xorg 的 libinput 仅识别 udev 的枚举结果，而 linuxpe 默认只有 mdev
 
 推送 `main`（或在 Actions 中手动触发）后，`.github/workflows/release.yml` 会全量构建三种架构，
 并覆盖唯一的 `latest` Release：发布前删除旧 `latest`（连同 tag）与其它历史 Release，
-仅上传 `dist/*.iso` 与 `dist/*.img`，仓库中始终只保留一个 Release。
+仅上传 `dist/*.iso`，仓库中始终只保留一个 Release。
 
 ```bash
 git push origin main

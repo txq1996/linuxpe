@@ -1,7 +1,7 @@
 # linuxpe — 三架构维护盘构建
 #
 # 用法:
-#   sudo make            # 全流程（rootfs → initrd → grub → iso → usb）
+#   sudo make            # 全流程（rootfs → initrd → grub → iso）
 #   sudo make rootfs     # 只重建某个阶段
 #   sudo make ARCH=x86_64 initrd
 #
@@ -24,7 +24,7 @@ export WORK ALPINE_VER ALPINE_BRANCH MIRROR FALLBACK_MIRROR APK_MIRROR GUI DESKT
 
 .PHONY: all rootfs initrd grub iso usb one clean distclean help
 
-all: rootfs initrd grub iso usb
+all: rootfs initrd grub iso
 
 rootfs:
 	@for a in $(ARCHES); do \

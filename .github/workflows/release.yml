@@ -58,13 +58,12 @@ jobs:
           FALLBACK_MIRROR: https://mirrors.cloud.tencent.com/alpine
           GUI: 1
           DESKTOP: xfce
-          SIZE: 1024M
         run: |
           # 用 make 命令行变量传参，不依赖 sudo -E：换到 sudo-rs 的 runner 后
           # -E 会被忽略，GUI=1 静默丢失，成品会退化成命令行版（见 troubleshooting #17）。
           sudo make WORK="$WORK" MIRROR="$MIRROR" \
                      FALLBACK_MIRROR="$FALLBACK_MIRROR" \
-                     GUI="$GUI" DESKTOP="$DESKTOP" SIZE="$SIZE"
+                     GUI="$GUI" DESKTOP="$DESKTOP"
           ls -lh dist
 
       - name: Replace latest release
@@ -84,7 +83,7 @@ jobs:
             echo "removing old release $t"
             gh release delete "$t" --yes 2>/dev/null || true
           done
-          gh release create latest dist/*.iso dist/*.img \
+          gh release create latest dist/*.iso \
             --target "$GITHUB_SHA" \
             --title "linuxpe latest (${GITHUB_SHA::7})" \
             --notes "自动构建，每次 main 更新覆盖同一个 latest release。
@@ -93,5 +92,5 @@ jobs:
           构建时间 (UTC)：$(date -u +%FT%TZ)
           运行记录：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
 
-          附件为 x86_64 / aarch64 / loongarch64 三架构合一的 XFCE 精简桌面 ISO 与 U 盘镜像。" \
+          附件为 x86_64 / aarch64 / loongarch64 三架构合一的 XFCE 精简桌面 ISO。" \
             --latest
