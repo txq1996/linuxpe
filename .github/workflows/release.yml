@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             qemu-user-static xorriso mtools \
-            dosfstools parted gdisk zstd cpio curl jq
+            dosfstools parted gdisk zstd cpio curl
           # 注意用 qemu-user-static：它的 binfmt 配置指向 /usr/libexec/qemu-binfmt/*-binfmt-P
           # （静态、带 P 标志），chroot 进 aarch64/loongarch64 才能执行 /sbin/apk。
           # 动态版 qemu-user 在 chroot 里找不到宿主机的 ld-linux，会报
@@ -59,16 +59,12 @@ jobs:
           GUI: 1
           DESKTOP: xfce
           SIZE: 1024M
-          # DImg 等私有工具仓库需要一个能读取其 Release 的 token；可通过仓库 Secret
-          # TOOLS_TOKEN（或 DIMG_TOKEN）提供，公开仓库无需配置。
-          TOOLS_TOKEN: ${{ secrets.TOOLS_TOKEN || secrets.DIMG_TOKEN || github.token }}
         run: |
           # 用 make 命令行变量传参，不依赖 sudo -E：换到 sudo-rs 的 runner 后
           # -E 会被忽略，GUI=1 静默丢失，成品会退化成命令行版（见 troubleshooting #17）。
           sudo make WORK="$WORK" MIRROR="$MIRROR" \
                      FALLBACK_MIRROR="$FALLBACK_MIRROR" \
-                     GUI="$GUI" DESKTOP="$DESKTOP" SIZE="$SIZE" \
-                     TOOLS_TOKEN="$TOOLS_TOKEN"
+                     GUI="$GUI" DESKTOP="$DESKTOP" SIZE="$SIZE"
           ls -lh dist
 
       - name: Replace latest release
